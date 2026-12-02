@@ -9,6 +9,10 @@ try:  # local development convenience: read .env if python-dotenv is installed
 except ImportError:
     pass
 
+from werkzeug.exceptions import HTTPException
+
+from auth import authenticate
+from auth_routes import bp as auth_bp
 from db import database_configured, db_ping
 
 app = Flask(__name__)
@@ -18,10 +22,24 @@ ALLOWED_ORIGINS = [
     o.strip() for o in os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()
 ]
 CORS(app, origins=ALLOWED_ORIGINS, allow_headers=["Content-Type", "Authorization"])
+app.register_blueprint(auth_bp)
 
 # Secrets live in environment variables (Render dashboard / local .env), never in the repo.
 API_KEY = os.environ.get("MULE_API_KEY")
 API_URL = "https://api.mulerouter.ai/vendors/openai/v1/chat/completions"
+
+# Set REQUIRE_LOGIN_FOR_CHAT=false ONLY while the old front end (no login screen) is
+# still deployed. Remove that setting once Step 4 is live.
+CHAT_REQUIRES_LOGIN = os.environ.get("REQUIRE_LOGIN_FOR_CHAT", "true").strip().lower() != "false"
+
+
+@app.errorhandler(Exception)
+def handle_error(e):
+    """Always answer with JSON, so the front end never has to parse an HTML error page."""
+    if isinstance(e, HTTPException):
+        return jsonify({"error": e.description}), e.code
+    app.logger.exception("Unhandled error")
+    return jsonify({"error": "Server error"}), 500
 
 
 @app.route('/api/health', methods=['GET'])
@@ -30,12 +48,22 @@ def health():
     db_state = None
     if database_configured():
         db_state = db_ping()
-    return jsonify({"ok": True, "db": db_state})
+    return jsonify({
+        "ok": True,
+        "db": db_state,
+        "auth_ready": len(os.environ.get("JWT_SECRET", "")) >= 32,
+        "chat_requires_login": CHAT_REQUIRES_LOGIN,
+    })
 
 
 @app.route('/api/chat', methods=['POST'])
 def proxy_chat():
-    # NOTE: still open to anyone for now; Step 2 puts it behind login.
+    if CHAT_REQUIRES_LOGIN:
+        user, err = authenticate()
+        if err:
+            return err
+        app.logger.info("Chat request from %s", user["email"])
+
     if not API_KEY:
         return jsonify({"error": "Server is missing MULE_API_KEY"}), 500
 

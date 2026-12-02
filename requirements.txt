@@ -3,3 +3,4 @@ flask-cors
 requests
 psycopg[binary,pool]>=3.2
 python-dotenv
+PyJWT>=2.4
