@@ -77,6 +77,13 @@ def main():
               and r.json()["specimen"]["status"] == "processed" and r.json()["specimen"]["version"] == version + 1, r.text)
         new_version = r.json()["specimen"]["version"] if r.status_code == 200 else version
 
+        printed = uuid.uuid4().hex[:20].upper()
+        r = call("PATCH", f"/api/specimens/{spec_id}", json={"version": new_version, "barcode": printed.lower()})
+        check("patch: barcode can be replaced (e.g. a printed barcode), stored in capitals",
+              r.status_code == 200 and r.json()["specimen"]["barcode"] == printed, r.text)
+        if r.status_code == 200:
+            new_version = r.json()["specimen"]["version"]
+
         r = call("PATCH", f"/api/specimens/{spec_id}", json={"version": version, "species": "Stale write"})
         check("patch: old version -> 409 version_conflict", r.status_code == 409 and r.json().get("code") == "version_conflict", r.text)
 

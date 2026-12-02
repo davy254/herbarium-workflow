@@ -119,6 +119,11 @@ def validate_fields(data):
         if len(repr(data["extra"])) > 100_000:
             raise ApiError(400, "extra is too large", field="extra")
         out["extra"] = data["extra"]
+    if "barcode" in data:   # allowed so a printed barcode can replace the generated one
+        barcode = str(data["barcode"] or "").strip().upper()
+        if not _BARCODE_RE.match(barcode):
+            raise ApiError(400, "barcode must be 1-20 letters or digits", field="barcode")
+        out["barcode"] = barcode
     if "image_filename" in out:
         fn = out["image_filename"]
         if fn is None or not _FILENAME_RE.match(fn):
