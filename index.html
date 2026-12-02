@@ -523,6 +523,7 @@
     <div class="status-dot" id="statusDot"></div>
     <span class="status-label" id="statusLabel">Backend not tested</span>
     <span class="queue-indicator" id="queueIndicator"></span>
+    <button id="syncIndicator" type="button" class="hidden"></button>
     <span class="status-label" style="margin-left:auto" title="Specimens dated before this year are treated as legacy AL-scheme MGRS and converted to AA. Specimens dated this year or later are assumed already AA and left unconverted. Adjust if your region's cutoff differs.">
         AL→AA cutoff year:
         <input type="number" id="schemeCutoffYear" value="2001" min="1900" max="2099"
@@ -557,6 +558,8 @@
         </div>
 
         <div class="queue-list" id="queueList"></div>
+        <div id="uploadNotice" class="hidden" role="status"></div>
+        <div id="dupPanel" class="mt-3 hidden space-y-2"></div>
 
         <div class="progress-wrap" id="progressWrap">
             <div class="progress-steps" id="progressSteps">
@@ -750,6 +753,7 @@
                     <th>Date</th>
                     <th>Collector</th>
                     <th>Field #</th>
+                    <th>Status</th>
                     <th></th>
                 </tr>
             </thead>
@@ -1016,7 +1020,7 @@ function updateUserBar() {
 }
 $('btnSignOut').addEventListener('click', () => {
     const n = (typeof allSpecimens !== 'undefined') ? allSpecimens.length : 0;
-    if (n > 0 && !confirm(`This page holds ${n} processed specimen(s) that are not saved anywhere else yet. Signing out will clear them. Sign out anyway?`)) return;
+    if (n > 0 && !confirm(`This page holds ${n} specimen(s) in its export batch. They are saved in the team database, but this page cannot re-load them after signing out yet, so export them first. Sign out anyway?`)) return;
     clearSession();
     location.reload();
 });
@@ -1160,6 +1164,322 @@ async function initAuth() {
     }
 }
 initAuth();
+</script>
+
+<!-- Step 5: details of a specimen already in the team database -->
+<div id="detailsModal" class="fixed inset-0 z-[900] hidden items-start justify-center overflow-y-auto bg-black/50 p-4" data-modal>
+    <div class="my-8 w-full max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-2xl">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-medium text-[#1a1f1a]">Saved specimen</h3>
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Close</button>
+        </div>
+        <div id="detailsBody" class="text-sm text-[#1a1f1a]"></div>
+    </div>
+</div>
+
+<script>
+// ═══════════════ Step 5: duplicate check + saving every result to the team database ═══════════════
+const STATUS_LABELS = {
+    processing: 'Being processed', needs_review: 'Needs review', processed: 'Processed',
+    exported: 'Exported', in_brahms: 'In BRAHMS', left_out: 'Left out', failed: 'Failed'
+};
+const STATUS_BADGE = {
+    processing: 'bg-blue-100 text-blue-800', needs_review: 'bg-amber-100 text-amber-800',
+    processed: 'bg-green-100 text-green-800', exported: 'bg-indigo-100 text-indigo-800',
+    in_brahms: 'bg-emerald-200 text-emerald-900', left_out: 'bg-gray-200 text-gray-700',
+    failed: 'bg-red-100 text-red-800'
+};
+function whenText(iso) {
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); }
+    catch (e) { return iso; }
+}
+
+// ── Fingerprint a photo (SHA-256 of its bytes) ───────────────────────────────
+async function sha256Hex(file) {
+    if (!(window.crypto && crypto.subtle)) {
+        throw new Error('This browser cannot fingerprint photos here. Open the app over HTTPS (or localhost).');
+    }
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+// Ask the server which fingerprints it already knows. Returns { hash: specimen }.
+async function checkDuplicates(hashes) {
+    const matches = {};
+    for (let i = 0; i < hashes.length; i += 200) {
+        const data = await api('/api/specimens/check', { method: 'POST', body: { hashes: hashes.slice(i, i + 200) } });
+        Object.assign(matches, data.matches);
+    }
+    return matches;
+}
+
+// ── Upload messages ──────────────────────────────────────────────────────────
+function showUploadNotice(text, kind) {          // kind: 'info' | 'error' | null (clears)
+    const el = $('uploadNotice');
+    if (!text) { hide(el, 'block'); el.textContent = ''; return; }
+    el.textContent = text;
+    el.className = 'mt-3 rounded-md px-3 py-2 text-sm ' + (kind === 'error' ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-800');
+    show(el, 'block');
+}
+
+// ── "Already in the system" cards ────────────────────────────────────────────
+const dupNotices = [];                           // { file, sha256, existing?, inBatch? }
+function addDuplicateNotice(n) { dupNotices.push(n); renderDupPanel(); }
+function removeDuplicateNotice(n) {
+    const i = dupNotices.indexOf(n);
+    if (i >= 0) dupNotices.splice(i, 1);
+    renderDupPanel();
+}
+function reprocessBlockedReason(sp) {
+    if (sp.status === 'exported' || sp.status === 'in_brahms') return 'Already sent to BRAHMS';
+    if ((sp.status === 'processing' || sp.status === 'needs_review') && sp.claim_active
+        && sp.claimed_by !== authSession.user.id) return `Being worked on by ${sp.claimed_by_name || 'someone else'}`;
+    return null;
+}
+function smallBtn(label, onClick, extra = '') {
+    const b = h('button', 'rounded border border-[#c5ccc5] bg-white px-2.5 py-1 text-xs text-[#3a453a] hover:bg-[#f0f2f0] disabled:opacity-40 ' + extra, label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+}
+function dupCard(n) {
+    const card = h('div', 'rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-[#1a1f1a]');
+    card.append(h('div', 'font-medium break-all', n.file.name));
+    if (n.inBatch) {
+        card.append(h('div', 'mt-1 text-xs text-[#6b7a6b]', 'This photo was selected twice in the same upload. Only one copy is processed.'));
+        card.append(smallBtn('Dismiss', () => removeDuplicateNotice(n), 'mt-2'));
+        return card;
+    }
+    const sp = n.existing;
+    const line = h('div', 'mt-1 flex flex-wrap items-center gap-2 text-xs text-[#3a453a]');
+    line.append(h('span', 'rounded px-1.5 py-0.5 font-medium ' + (STATUS_BADGE[sp.status] || ''), STATUS_LABELS[sp.status] || sp.status));
+    line.append(h('span', null, `by ${sp.updated_by_name || sp.created_by_name || 'someone'} · ${whenText(sp.updated_at)}`));
+    card.append(line);
+    const what = [sp.species, sp.collector && (sp.collector + (sp.field_number ? ' ' + sp.field_number : ''))].filter(Boolean).join(' · ');
+    if (what) card.append(h('div', 'mt-1 text-xs text-[#6b7a6b]', what));
+    if (sp.status_note) card.append(h('div', 'mt-1 text-xs italic text-[#6b7a6b]', 'Note: ' + sp.status_note));
+    const err = h('div', 'mt-1 hidden text-xs text-red-700');
+    const actions = h('div', 'mt-2 flex flex-wrap items-center gap-2');
+    actions.append(smallBtn('Details', () => openDetails(sp.id)));
+    const blocked = reprocessBlockedReason(sp);
+    if (blocked) {
+        actions.append(h('span', 'text-xs text-[#6b7a6b]', blocked));
+    } else {
+        const again = smallBtn('Process again', async () => {
+            if (['processed', 'needs_review'].includes(sp.status)
+                && !confirm('Processing again replaces the saved data of this specimen with a fresh extraction. Continue?')) return;
+            again.disabled = true;
+            try { await reprocessDuplicate(n); }
+            catch (e) { again.disabled = false; err.textContent = e.message; show(err, 'block'); }
+        });
+        actions.append(again);
+    }
+    actions.append(smallBtn('Dismiss', () => removeDuplicateNotice(n)));
+    card.append(actions, err);
+    return card;
+}
+function renderDupPanel() {
+    const panel = $('dupPanel');
+    panel.replaceChildren();
+    if (!dupNotices.length) { hide(panel, 'block'); return; }
+    show(panel, 'block');
+    const head = h('div', 'flex items-center justify-between gap-2 text-xs font-medium text-amber-900');
+    head.append(h('span', null, `${dupNotices.length} photo${dupNotices.length === 1 ? '' : 's'} not queued: already in the team database`));
+    head.append(smallBtn('Dismiss all', () => { dupNotices.length = 0; renderDupPanel(); }));
+    panel.append(head);
+    dupNotices.forEach(n => panel.append(dupCard(n)));
+}
+// Take over an existing record and run the extraction again, keeping its barcode and image name.
+async function reprocessDuplicate(n) {
+    let sp = n.existing;
+    if (sp.status === 'left_out') {
+        sp = (await api(`/api/specimens/${sp.id}/status`, { method: 'POST', body: { version: sp.version, status: 'needs_review' } })).specimen;
+    }
+    const data = await api(`/api/specimens/${sp.id}/status`, { method: 'POST', body: { version: sp.version, status: 'processing' } });
+    removeDuplicateNotice(n);
+    fileQueue.push({ file: n.file, sha256: n.sha256, existing: data.specimen });
+    updateQueueIndicator();
+    processQueue();
+}
+
+// ── Details of a saved specimen ──────────────────────────────────────────────
+async function openDetails(id) {
+    const body = $('detailsBody');
+    body.replaceChildren(h('p', 'text-[#6b7a6b]', 'Loading…'));
+    openModal('detailsModal');
+    try {
+        const [one, ev] = await Promise.all([api('/api/specimens/' + id), api(`/api/specimens/${id}/events`)]);
+        const s = one.specimen;
+        body.replaceChildren();
+        const grid = h('dl', 'grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5');
+        const rows = [
+            ['Status', (STATUS_LABELS[s.status] || s.status) + (s.status_note ? ' — ' + s.status_note : '')],
+            ['Species', [s.species, s.author].filter(Boolean).join(' ')],
+            ['Collector', [s.collector, s.field_number].filter(Boolean).join(' ')],
+            ['Date', s.collected_date], ['Locality', s.locality_used || s.locality_raw],
+            ['Final MGRS', s.final_mgrs], ['Elevation (m)', s.elevation_m],
+            ['Habitat', s.habitat], ['Habit', s.habit],
+            ['Barcode', s.barcode], ['Image file', s.image_filename], ['Original file', s.original_name],
+            ['Registered', `${s.created_by_name || ''} · ${whenText(s.created_at)}`],
+            ['Last updated', `${s.updated_by_name || ''} · ${whenText(s.updated_at)}`]
+        ];
+        for (const [k, v] of rows) {
+            if (v == null || v === '' || v === ' · ') continue;
+            grid.append(h('dt', 'text-[#6b7a6b]', k), h('dd', 'break-words', String(v)));
+        }
+        body.append(grid);
+        body.append(h('h4', 'mt-5 mb-1 text-xs font-medium uppercase tracking-wide text-[#6b7a6b]', 'History'));
+        const list = h('ul', 'space-y-1 text-xs text-[#3a453a]');
+        for (const e of ev.events) {
+            const move = e.from_status ? `${STATUS_LABELS[e.from_status]} → ${STATUS_LABELS[e.to_status]}` : `Registered as ${STATUS_LABELS[e.to_status]}`;
+            list.append(h('li', null, `${whenText(e.created_at)} · ${e.user_name || '?'}: ${move}${e.note && e.note !== 'registered' ? ' (' + e.note + ')' : ''}`));
+        }
+        body.append(list);
+        body.append(h('p', 'mt-4 text-xs text-[#6b7a6b]', 'Photos are kept on each person\'s own computer, not on the server.'));
+    } catch (err) {
+        body.replaceChildren(h('p', 'text-red-700', err.message));
+    }
+}
+
+// ── Claim a specimen on the server just before processing it ─────────────────
+async function claimForProcessing(item, file, thumbSrc) {
+    if (item.existing) {                                   // "Process again": keep barcode + image name
+        const sp = item.existing;
+        return { serverId: sp.id, version: sp.version, barcode: sp.barcode, imageFilename: sp.image_filename };
+    }
+    const ext = extensionFromDataUrl(thumbSrc);
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const barcode = generateBarcode();
+        try {
+            const data = await api('/api/specimens', { method: 'POST', body: {
+                sha256: item.sha256, barcode, image_filename: `${barcode}.${ext}`,
+                original_name: file.name, institute_code: getInstituteCode(), status: 'processing'
+            } });
+            const sp = data.specimen;
+            return { serverId: sp.id, version: sp.version, barcode: sp.barcode, imageFilename: sp.image_filename };
+        } catch (err) {
+            const conflict = err.payload && err.payload.conflict;
+            if (err.status === 409 && conflict === 'sha256') {           // someone registered it a moment ago
+                addDuplicateNotice({ file, sha256: item.sha256, existing: err.payload.existing });
+                return null;
+            }
+            if (err.status === 409 && conflict === 'barcode') continue;  // astronomically rare: try a new barcode
+            showUploadNotice(`${file.name}: could not register it on the server (${err.message}). Add the photo again to retry.`, 'error');
+            return null;
+        }
+    }
+    showUploadNotice(`${file.name}: could not get a unique barcode. Add the photo again to retry.`, 'error');
+    return null;
+}
+
+// ── Decide the status a fresh extraction deserves ────────────────────────────
+function suggestedStatus(record) {
+    const nothingRead = !record.species && !record.collector && !record.localityRaw && !record.recordedMGRS && !record.date;
+    if (record.method === 'extraction failed' || nothingRead) {
+        return { status: 'failed', note: 'Nothing could be read from this label automatically. Try again, or enter the data manually.' };
+    }
+    const reasons = [];
+    if (!record.species) reasons.push('species not found');
+    const mgrs = (record.finalMGRS || '').trim();
+    if (!mgrs || mgrs === '—') reasons.push('no MGRS / coordinates');
+    if (/insufficient data|geocoding failed|locality geocoding also failed|^recorded MGRS unparseable$/i.test(record.finalNote || '')) {
+        reasons.push(record.finalNote);
+    }
+    return reasons.length ? { status: 'needs_review', note: reasons.join('; ').slice(0, 500) }
+                          : { status: 'processed', note: null };
+}
+
+// ── Saving a record to the server (one save at a time per specimen) ──────────
+function recordToServerFields(r) {
+    return {
+        barcode: r.barcode, image_filename: r.imageFilename,
+        species: r.species, author: r.author, family: r.family,
+        collector: r.collector, field_number: r.fieldNumber,
+        collected_date: r.date, day: r.day, month: r.month, year: r.year,
+        habitat: r.habitat, habit: r.habit,
+        locality_raw: r.localityRaw, locality_used: r.localityUsed, geo_source: r.geoSource,
+        lat: r.lat, lon: r.lon, recorded_mgrs: r.recordedMGRS, final_mgrs: r.finalMGRS,
+        final_note: r.finalNote, extraction_method: r.method,
+        elevation_m: r.elevation          // set by the manual elevation field (Step 6); left out until then
+    };
+}
+async function doSync(record, change) {
+    if (!record.serverId) return;
+    const effective = change || record.pendingChange || null;
+    record.sync = 'saving';
+    refreshSyncUI();
+    const body = Object.assign(recordToServerFields(record), { version: record.version });
+    if (effective) { body.status = effective.status; body.note = effective.note; }
+    try {
+        const sp = (await api('/api/specimens/' + record.serverId, { method: 'PATCH', body })).specimen;
+        record.version = sp.version;
+        record.serverStatus = sp.status;
+        record.statusNote = sp.status_note;
+        record.barcode = sp.barcode;
+        record.sync = 'saved';
+        record.syncError = null;
+        record.pendingChange = null;
+    } catch (err) {
+        record.sync = (err.payload && err.payload.code === 'version_conflict') ? 'conflict' : 'error';
+        record.syncError = err.message;
+        record.pendingChange = effective;
+    }
+    refreshSyncUI();
+}
+function syncRecord(record, change) {
+    record._chain = (record._chain || Promise.resolve()).then(() => doSync(record, change)).catch(() => {});
+    return record._chain;
+}
+async function retryRecord(record) {
+    if (record.sync === 'conflict') {
+        if (!confirm(`${record.syncError}\n\nOverwrite the saved version with the one on this page?`)) return;
+        try { record.version = (await api('/api/specimens/' + record.serverId)).specimen.version; }
+        catch (err) { record.syncError = err.message; refreshSyncUI(); return; }
+    }
+    return syncRecord(record);
+}
+async function retryUnsynced() {
+    for (const r of allSpecimens.filter(r => r.sync === 'error' || r.sync === 'conflict')) await retryRecord(r);
+}
+function updateSyncIndicator() {
+    const el = $('syncIndicator');
+    const recs = allSpecimens.filter(r => r.serverId);
+    if (!recs.length) { hide(el, 'inline-flex'); return; }
+    const saving = recs.filter(r => r.sync === 'saving').length;
+    const bad = recs.filter(r => r.sync === 'error' || r.sync === 'conflict').length;
+    show(el, 'inline-flex');
+    el.disabled = bad === 0;
+    if (bad) {
+        el.className = 'inline-flex items-center gap-1.5 rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs text-red-700 hover:bg-red-100';
+        el.textContent = `⚠ ${bad} not saved. Click to retry`;
+    } else if (saving) {
+        el.className = 'inline-flex items-center gap-1.5 rounded border border-[#c5ccc5] px-2 py-0.5 text-xs text-[#6b7a6b]';
+        el.textContent = 'Saving…';
+    } else {
+        el.className = 'inline-flex items-center gap-1.5 rounded border border-green-300 bg-green-50 px-2 py-0.5 text-xs text-green-800';
+        el.textContent = '✓ All saved to the team database';
+    }
+}
+function refreshSyncUI() { renderSpecimenTable(); updateSyncIndicator(); }
+function statusBadgeHtml(r) {
+    const badge = (cls, text, title) => `<span class="rounded px-1.5 py-0.5 text-xs font-medium ${cls}" title="${escapeHtml(title || '')}">${escapeHtml(text)}</span>`;
+    if (!r.serverId) return '';
+    if (r.sync === 'saving') return badge('bg-gray-100 text-gray-600', 'Saving…');
+    if (r.sync === 'error') return badge('bg-red-100 text-red-800', 'Not saved', r.syncError);
+    if (r.sync === 'conflict') return badge('bg-amber-100 text-amber-800', 'Conflict', r.syncError);
+    const note = r.statusNote ? `<div style="font-size:0.68rem;color:#8a9a8a;max-width:140px;margin-top:3px">${escapeHtml(r.statusNote)}</div>` : '';
+    return badge(STATUS_BADGE[r.serverStatus] || '', STATUS_LABELS[r.serverStatus] || r.serverStatus || '') + note;
+}
+window.addEventListener('online', () => retryUnsynced());
+setInterval(() => {                                      // quietly retry saves that failed because of the network
+    if (allSpecimens.some(r => r.sync === 'error') && authSession) {
+        allSpecimens.filter(r => r.sync === 'error').forEach(r => syncRecord(r));
+    }
+}, 60000);
+$('syncIndicator').addEventListener('click', retryUnsynced);
+window.addEventListener('beforeunload', e => {
+    if (typeof allSpecimens !== 'undefined' && allSpecimens.length > 0) { e.preventDefault(); e.returnValue = ''; }
+});
 </script>
 
 <script>
@@ -2911,14 +3231,14 @@ let allSpecimens = [];
 let specimenCounter = 0;
 let currentSpecimenId = null; // which specimen's data is currently shown in the results panel
 
-function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method) {
+function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method, claim) {
     const id = 'sp_' + (++specimenCounter);
-    const barcode = generateBarcode();
+    const barcode = claim ? claim.barcode : generateBarcode();   // claim = the record already registered on the server
     const instituteCode = getInstituteCode();
 
     const ext = extensionFromDataUrl(thumbSrc);
     const defaultBase = generateDefaultImageFilename(extracted, id, barcode);
-    const imageFilename = `${defaultBase}.${ext}`;
+    const imageFilename = (claim && claim.imageFilename) ? claim.imageFilename : `${defaultBase}.${ext}`;
     const fnEl = document.getElementById('rImageFilename');
     if (fnEl) fnEl.innerText = imageFilename;
     const bcEl = document.getElementById('rBarcode');
@@ -2958,11 +3278,20 @@ function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, 
         // geocoding. Captured AFTER imageFilename is written into the DOM
         // above, so the snapshot reflects it.
         snapshotHTML: document.getElementById('resultsAll').innerHTML,
-        snapshotBadge: document.getElementById('methodBadge').innerText
+        snapshotBadge: document.getElementById('methodBadge').innerText,
+        // Team database (Step 5)
+        serverId: claim ? claim.serverId : null,
+        version: claim ? claim.version : null,
+        serverStatus: claim ? 'processing' : null,
+        statusNote: null,
+        sync: claim ? 'saving' : 'local',
+        syncError: null,
+        pendingChange: null
     };
     allSpecimens.push(record);
     currentSpecimenId = id;
     renderSpecimenTable();
+    if (claim) syncRecord(record, suggestedStatus(record));   // save the extraction + its status to the server
 }
 
 function viewSpecimen(id) {
@@ -3037,6 +3366,11 @@ function saveCorrections() {
     record.snapshotHTML = document.getElementById('resultsAll').innerHTML;
 
     renderSpecimenTable();
+
+    // Step 5: save to the team database. A flagged specimen that now has everything it needs moves to 'processed'.
+    let change;
+    if (record.serverStatus === 'needs_review') { const s = suggestedStatus(record); if (s.status === 'processed') change = s; }
+    syncRecord(record, change);
 
     const status = document.getElementById('saveStatus');
     if (status) {
@@ -3249,6 +3583,7 @@ async function applySchemeOverride() {
     record.geoSource = derived ? geoSourceLabel : record.geoSource;
     record.snapshotHTML = document.getElementById('resultsAll').innerHTML;
     renderSpecimenTable();
+    syncRecord(record);
 
     const status = document.getElementById('saveStatus');
     if (status) {
@@ -3263,8 +3598,14 @@ function wireSchemeOverrideButton() {
 }
 
 function removeSpecimen(id) {
+    const r = allSpecimens.find(s => s.id === id);
+    if (r && r.serverId) {
+        const unsaved = (r.sync === 'error' || r.sync === 'conflict') ? '\n\nWARNING: its latest changes are NOT saved to the server yet.' : '';
+        if (!confirm('Remove this specimen from this page only?\n\nIt stays recorded in the team database, so its photo will be recognised as already processed.' + unsaved)) return;
+    }
     allSpecimens = allSpecimens.filter(s => s.id !== id);
     renderSpecimenTable();
+    updateSyncIndicator();
 }
 
 function escapeHtml(s) {
@@ -3449,6 +3790,7 @@ function renderSpecimenTable() {
             <td style="font-size:0.78rem;">${escapeHtml(r.date) || '—'}</td>
             <td style="font-size:0.78rem;">${escapeHtml(collectorName) || '—'}</td>
             <td style="font-size:0.78rem;">${escapeHtml(fieldNumber) || '<span class="sp-empty-cell">—</span>'}</td>
+            <td>${statusBadgeHtml(r)}</td>
             <td>
                 <div class="row-actions">
                     <button class="row-btn" onclick="viewSpecimen('${r.id}')">View</button>
@@ -3626,7 +3968,12 @@ wireSaveCorrectionsButton(); // binds the button as it exists in the initial sta
 // so the batch registry can store a thumbnail, (2) the trailing setTimeout is
 // now awaited so callers can know when a specimen is fully processed and
 // rendered, (3) calls registerSpecimen() at the very end.
-async function processFile(file, thumbSrc) {
+async function processFile(file, thumbSrc, item) {
+    // Step 5: register (claim) this photo on the server first. If someone else already did, stop here.
+    const claim = await claimForProcessing(item, file, thumbSrc);
+    if (!claim) return;
+    item.claim = claim;
+
     // Reset UI
     document.getElementById('progressWrap').style.display = 'block';
     document.getElementById('emptyState').style.display   = 'none';
@@ -3810,7 +4157,8 @@ async function processFile(file, thumbSrc) {
     showResults(extracted, coords, calcMGRS, method, originalLocality, convertedMGRS, crossCheck, schemeInfo);
 
     // NEW: archive this specimen into the batch registry / table below.
-    registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method);
+    registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method, claim);
+    item.registered = true;
 }
 
 // ─── Events (batch-queue aware) ────────────────────────────────────────────
@@ -3831,37 +4179,72 @@ function updateQueueIndicator() {
     } else {
         ind.classList.remove('active');
     }
-    list.innerHTML = fileQueue.map(f => `<div class="queue-list-item">waiting: ${escapeHtml(f.name)}</div>`).join('');
+    list.innerHTML = fileQueue.map(item => `<div class="queue-list-item">waiting: ${escapeHtml(item.file.name)}${item.existing ? ' (processing again)' : ''}</div>`).join('');
 }
 
-function enqueueFiles(fileList) {
-    fileQueue.push(...Array.from(fileList));
-    updateQueueIndicator();
-    processQueue();
+// Step 5: every photo is fingerprinted and checked against the team database BEFORE it is queued.
+async function enqueueFiles(fileList) {
+    const files = Array.from(fileList);          // copy now: the input's list is cleared right after this call
+    if (!files.length) return;
+    showUploadNotice(`Checking ${files.length} photo${files.length === 1 ? '' : 's'} against the team database…`, 'info');
+    try {
+        const entries = [];
+        const seen = new Set();
+        for (const file of files) {
+            const sha256 = await sha256Hex(file);
+            if (seen.has(sha256)) { addDuplicateNotice({ file, sha256, inBatch: true }); continue; }
+            seen.add(sha256);
+            entries.push({ file, sha256 });
+        }
+        const matches = await checkDuplicates(entries.map(e => e.sha256));
+        let fresh = 0;
+        for (const e of entries) {
+            if (matches[e.sha256]) addDuplicateNotice({ file: e.file, sha256: e.sha256, existing: matches[e.sha256] });
+            else { fileQueue.push(e); fresh++; }
+        }
+        showUploadNotice(fresh === 0 ? 'No new photos to process.' : '', 'info');
+        updateQueueIndicator();
+        processQueue();
+    } catch (err) {
+        showUploadNotice(`Nothing was queued: ${err.message}`, 'error');
+    }
 }
 
 async function processQueue() {
     if (isProcessingQueue) return;
     isProcessingQueue = true;
     while (fileQueue.length > 0) {
-        const file = fileQueue.shift();
+        const item = fileQueue.shift();
         updateQueueIndicator();
-        await handleFile(file);
+        await handleFile(item);
     }
     updateQueueIndicator();
     isProcessingQueue = false;
 }
 
-function handleFile(file) {
+function handleFile(item) {
     return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = async (e) => {
-            imagePreview.src = e.target.result;
-            previewWrap.style.display = 'block';
-            await processFile(file, e.target.result);
-            resolve();
+            try {
+                imagePreview.src = e.target.result;
+                previewWrap.style.display = 'block';
+                await processFile(item.file, e.target.result, item);
+            } catch (err) {
+                console.error('Processing stopped:', err);
+                showUploadNotice(`${item.file.name}: processing stopped (${err.message}).`, 'error');
+                if (item.claim && !item.registered) {     // tell the team this one needs another try
+                    try {
+                        await api(`/api/specimens/${item.claim.serverId}/status`, { method: 'POST', body: {
+                            version: item.claim.version, status: 'failed', note: `Processing error: ${err.message}`.slice(0, 500) } });
+                    } catch (e2) { /* the claim expires by itself after 30 minutes */ }
+                }
+            } finally {
+                resolve();
+            }
         };
-        reader.readAsDataURL(file);
+        reader.onerror = () => { showUploadNotice(`Could not read ${item.file.name}.`, 'error'); resolve(); };
+        reader.readAsDataURL(item.file);
     });
 }
 
@@ -3873,7 +4256,7 @@ dropZone.addEventListener('drop', e => {
     dropZone.classList.remove('drag-over');
     if (e.dataTransfer.files.length) enqueueFiles(e.dataTransfer.files);
 });
-fileInput.addEventListener('change', e => { if (e.target.files.length) enqueueFiles(e.target.files); });
+fileInput.addEventListener('change', e => { if (e.target.files.length) { enqueueFiles(e.target.files); e.target.value = ''; } });
 document.getElementById('clearBtn').addEventListener('click', () => {
     previewWrap.style.display = 'none';
     fileInput.value = '';
