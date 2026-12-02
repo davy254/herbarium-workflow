@@ -49,3 +49,11 @@ def db_ping() -> bool:
         return True
     except Exception:
         return False
+
+# db.py — add this at the bottom
+
+def close_pool():
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None   
