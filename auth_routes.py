@@ -57,7 +57,7 @@ def change_password():
     current = str(data.get("current_password", ""))
     new = str(data.get("new_password", ""))
     if not verify_password(g.user["password_hash"], current):
-        return _bad("Current password is wrong", 401)
+        return _bad("Current password is wrong", 400)   # not 401: the user IS signed in
     if len(new) < MIN_PASSWORD_LENGTH:
         return _bad(f"New password must be at least {MIN_PASSWORD_LENGTH} characters")
     update_user(g.user["id"], {"password_hash": hash_password(new)})
