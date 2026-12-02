@@ -13,6 +13,7 @@ from werkzeug.exceptions import HTTPException
 
 from auth import authenticate
 from auth_routes import bp as auth_bp
+from specimens_routes import bp as specimens_bp
 from db import database_configured, db_ping
 
 app = Flask(__name__)
@@ -21,8 +22,10 @@ DEFAULT_ORIGINS = "http://localhost:5500,http://localhost:8000,https://davy254.g
 ALLOWED_ORIGINS = [
     o.strip() for o in os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()
 ]
-CORS(app, origins=ALLOWED_ORIGINS, allow_headers=["Content-Type", "Authorization"])
+CORS(app, origins=ALLOWED_ORIGINS, allow_headers=["Content-Type", "Authorization"],
+     methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"])
 app.register_blueprint(auth_bp)
+app.register_blueprint(specimens_bp)
 
 # Secrets live in environment variables (Render dashboard / local .env), never in the repo.
 API_KEY = os.environ.get("MULE_API_KEY")
