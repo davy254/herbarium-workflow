@@ -510,6 +510,13 @@
 <header class="app-header">
     <h1>Herbarium Specimen Digitizer</h1>
     <span class="subtitle">MGRS Validator · coordinate verification · batch + BRAHMS export</span>
+    <div id="userBar" class="ml-auto hidden items-center gap-3 self-center text-sm">
+        <span class="text-[#e8ede8]"><span id="userName" class="font-medium"></span>
+            <span id="userRole" class="ml-1 rounded bg-[#2a312a] px-1.5 py-0.5 font-mono text-[11px] text-[#9bb09b]"></span></span>
+        <button id="btnUsers" type="button" class="hidden rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Team</button>
+        <button id="btnChangePw" type="button" class="rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Password</button>
+        <button id="btnSignOut" type="button" class="rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Sign out</button>
+    </div>
 </header>
 
 <div class="status-bar">
@@ -751,9 +758,413 @@
     </div>
 </div>
 
+<!-- ═══════════════ Step 4: sign-in screen + account dialogs (Tailwind) ═══════════════ -->
+<div id="authOverlay" class="fixed inset-0 z-[1000] hidden items-center justify-center bg-[#1a1f1a]/95 p-4">
+    <div class="w-full max-w-sm rounded-xl bg-white p-8 shadow-2xl">
+        <h2 class="text-lg font-medium tracking-tight text-[#1a1f1a]">Herbarium Specimen Digitizer</h2>
+        <p id="authSubtitle" class="mt-1 text-sm text-[#6b7a6b]">Sign in to continue</p>
+
+        <div id="authLoading" class="mt-6 hidden items-center gap-3 text-sm text-[#3a453a]">
+            <span class="h-4 w-4 animate-spin rounded-full border-2 border-[#c5ccc5] border-t-[#3d9e5e]"></span>
+            <span id="authLoadingText">Connecting…</span>
+        </div>
+
+        <form id="loginForm" class="mt-6 space-y-4" novalidate>
+            <div>
+                <label for="loginEmail" class="mb-1 block text-sm font-medium text-[#3a453a]">Email</label>
+                <input id="loginEmail" type="email" autocomplete="username" required
+                    class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30">
+            </div>
+            <div>
+                <label for="loginPassword" class="mb-1 block text-sm font-medium text-[#3a453a]">Password</label>
+                <input id="loginPassword" type="password" autocomplete="current-password" required
+                    class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30">
+            </div>
+            <label class="flex items-center gap-2 text-sm text-[#3a453a]">
+                <input id="loginRemember" type="checkbox" class="h-4 w-4 rounded border-[#c5ccc5]">
+                Keep me signed in on this computer
+            </label>
+            <p id="loginError" role="alert" class="hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+            <button id="loginSubmit" type="submit"
+                class="w-full rounded-md bg-[#1a1f1a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#3a453a] disabled:cursor-not-allowed disabled:bg-[#c5ccc5]">
+                Sign in
+            </button>
+            <p class="text-xs text-[#6b7a6b]">Accounts are created by your administrator.</p>
+        </form>
+    </div>
+</div>
+
+<!-- Change password -->
+<div id="pwModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <form id="pwForm" class="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
+        <h3 class="text-base font-medium text-[#1a1f1a]">Change password</h3>
+        <div>
+            <label for="pwCurrent" class="mb-1 block text-sm text-[#3a453a]">Current password</label>
+            <input id="pwCurrent" type="password" autocomplete="current-password" class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+        </div>
+        <div>
+            <label for="pwNew" class="mb-1 block text-sm text-[#3a453a]">New password (at least 8 characters)</label>
+            <input id="pwNew" type="password" autocomplete="new-password" class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+        </div>
+        <div>
+            <label for="pwRepeat" class="mb-1 block text-sm text-[#3a453a]">Repeat new password</label>
+            <input id="pwRepeat" type="password" autocomplete="new-password" class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+        </div>
+        <p id="pwMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Close</button>
+            <button id="pwSubmit" type="submit" class="rounded-md bg-[#1a1f1a] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#3a453a] disabled:bg-[#c5ccc5]">Save</button>
+        </div>
+    </form>
+</div>
+
+<!-- Team accounts (admins only) -->
+<div id="usersModal" class="fixed inset-0 z-[900] hidden items-start justify-center overflow-y-auto bg-black/50 p-4" data-modal>
+    <div class="my-8 w-full max-w-3xl space-y-5 rounded-xl bg-white p-6 shadow-2xl">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-medium text-[#1a1f1a]">Team accounts</h3>
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Close</button>
+        </div>
+        <p id="usersMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="overflow-x-auto rounded-md border border-[#dde3dd]">
+            <table class="w-full text-left text-sm">
+                <thead class="bg-[#f0f2f0] text-xs uppercase tracking-wide text-[#6b7a6b]">
+                    <tr><th class="px-3 py-2">Name</th><th class="px-3 py-2">Email</th><th class="px-3 py-2">Role</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Actions</th></tr>
+                </thead>
+                <tbody id="usersBody"></tbody>
+            </table>
+        </div>
+        <form id="newUserForm" class="space-y-3 rounded-md border border-[#dde3dd] p-4" novalidate>
+            <h4 class="text-sm font-medium text-[#1a1f1a]">Add a team member</h4>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <input id="newName" type="text" placeholder="Full name" autocomplete="off" class="rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+                <input id="newEmail" type="email" placeholder="Email" autocomplete="off" class="rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+                <div class="flex gap-2">
+                    <input id="newPassword" type="text" placeholder="Temporary password (8+ characters)" autocomplete="off" class="min-w-0 flex-1 rounded-md border border-[#c5ccc5] px-3 py-2 font-mono text-sm outline-none focus:border-[#3d9e5e]">
+                    <button id="newGenerate" type="button" class="rounded-md border border-[#c5ccc5] px-3 py-2 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Generate</button>
+                </div>
+                <select id="newRole" class="rounded-md border border-[#c5ccc5] bg-white px-3 py-2 text-sm outline-none focus:border-[#3d9e5e]">
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                </select>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <p class="text-xs text-[#6b7a6b]">Tell the person this password. They can change it after signing in.</p>
+                <button id="newSubmit" type="submit" class="shrink-0 rounded-md bg-[#1a1f1a] px-4 py-2 text-sm font-medium text-white hover:bg-[#3a453a] disabled:bg-[#c5ccc5]">Create account</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+// ═══════════════ Step 4: authentication (sign-in, session, API helper) ═══════════════
+// The browser calls this server. On your own computer (served from localhost) it uses
+// the local server; anywhere else it uses the Render server.
+const API_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
+    ? 'http://localhost:5000'
+    : 'https://mgrs-validator-backend.onrender.com';
+
+const AUTH_KEY = 'herbarium_auth';
+let authSession = null;                      // { token, user: {id, email, name, role} }
+
+// ── Session storage ──────────────────────────────────────────────────────────
+// "Keep me signed in" ON  → localStorage   (survives closing the browser)
+// "Keep me signed in" OFF → sessionStorage (cleared when the tab closes)
+function tokenExpired(token) {
+    try {
+        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return !payload.exp || payload.exp * 1000 < Date.now() + 30000;
+    } catch (e) { return true; }
+}
+function clearSession() {
+    try { sessionStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_KEY); } catch (e) {}
+    authSession = null;
+}
+function saveSession(session, remember) {
+    clearSession();
+    try { (remember ? localStorage : sessionStorage).setItem(AUTH_KEY, JSON.stringify(session)); } catch (e) {}
+    authSession = session;
+}
+function loadSession() {
+    for (const store of [sessionStorage, localStorage]) {
+        try {
+            const raw = store.getItem(AUTH_KEY);
+            if (!raw) continue;
+            const s = JSON.parse(raw);
+            if (s && s.token && s.user && !tokenExpired(s.token)) return s;
+            store.removeItem(AUTH_KEY);
+        } catch (e) {}
+    }
+    return null;
+}
+
+// ── Calling the server ───────────────────────────────────────────────────────
+// authFetch: like fetch(), but adds the login token. If the server says the login
+// is no longer valid, it shows the sign-in screen (your page and work stay in place).
+async function authFetch(url, options = {}) {
+    if (!authSession) { showLogin('Please sign in to continue.'); throw new Error('Not signed in'); }
+    const headers = Object.assign({}, options.headers, { Authorization: 'Bearer ' + authSession.token });
+    const res = await fetch(url, Object.assign({}, options, { headers }));
+    if (res.status === 401) {
+        clearSession();
+        updateUserBar();
+        showLogin('Your session ended. Please sign in again.');
+    }
+    return res;
+}
+
+// api: JSON in, JSON out. Throws an Error carrying the server's message.
+async function api(path, { method = 'GET', body } = {}) {
+    const res = await authFetch(API_BASE + path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) {
+        const err = new Error((data && data.error) || `Server error ${res.status}`);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+    }
+    return data;
+}
+
+// ── Small DOM helpers ────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+function h(tag, cls, text) {                 // build an element; text is inserted safely
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+}
+function show(el, display = 'flex') { el.classList.remove('hidden'); el.classList.add(display); }
+function hide(el, display = 'flex') { el.classList.add('hidden'); el.classList.remove(display); }
+function setMessage(el, text, kind) {        // kind: 'error' | 'ok' | null
+    if (!text) { el.textContent = ''; el.classList.add('hidden'); return; }
+    el.textContent = text;
+    el.classList.remove('hidden', 'bg-red-50', 'text-red-700', 'bg-green-50', 'text-green-800');
+    el.classList.add(...(kind === 'ok' ? ['bg-green-50', 'text-green-800'] : ['bg-red-50', 'text-red-700']));
+}
+
+// ── Sign-in screen ───────────────────────────────────────────────────────────
+function showLoading(text) {
+    show($('authOverlay'));
+    $('authSubtitle').textContent = 'One moment…';
+    $('authLoadingText').textContent = text;
+    show($('authLoading'));
+    hide($('loginForm'), 'block');
+}
+function showLogin(message) {
+    show($('authOverlay'));
+    $('authSubtitle').textContent = 'Sign in to continue';
+    hide($('authLoading'));
+    show($('loginForm'), 'block');
+    setMessage($('loginError'), message || '', 'error');
+    $('loginPassword').value = '';
+    ($('loginEmail').value ? $('loginPassword') : $('loginEmail')).focus();
+}
+function onSignedIn() {
+    hide($('authOverlay'));
+    updateUserBar();
+}
+
+$('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('loginEmail').value.trim();
+    const password = $('loginPassword').value;
+    if (!email || !password) { setMessage($('loginError'), 'Enter your email and password.', 'error'); return; }
+
+    const btn = $('loginSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    setMessage($('loginError'), '');
+    const slowHint = setTimeout(() => {
+        setMessage($('loginError'), 'The server is waking up. This can take up to 30 seconds…', 'ok');
+    }, 4000);
+    try {
+        const res = await fetch(API_BASE + '/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Sign-in failed (${res.status})`);
+        saveSession({ token: data.token, user: data.user }, $('loginRemember').checked);
+        $('loginPassword').value = '';
+        onSignedIn();
+    } catch (err) {
+        const unreachable = err instanceof TypeError;
+        setMessage($('loginError'), unreachable ? 'Cannot reach the server. Check your internet and try again.' : err.message, 'error');
+    } finally {
+        clearTimeout(slowHint);
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+    }
+});
+
+// ── User bar (top right of the header) ───────────────────────────────────────
+function updateUserBar() {
+    const bar = $('userBar');
+    if (!authSession) { hide(bar); return; }
+    const u = authSession.user;
+    $('userName').textContent = u.name;
+    $('userRole').textContent = u.role;
+    $('btnUsers').classList.toggle('hidden', u.role !== 'admin');
+    show(bar);
+}
+$('btnSignOut').addEventListener('click', () => {
+    const n = (typeof allSpecimens !== 'undefined') ? allSpecimens.length : 0;
+    if (n > 0 && !confirm(`This page holds ${n} processed specimen(s) that are not saved anywhere else yet. Signing out will clear them. Sign out anyway?`)) return;
+    clearSession();
+    location.reload();
+});
+
+// ── Modals ───────────────────────────────────────────────────────────────────
+function openModal(id) { show($(id)); }
+function closeModal(el) { hide(el); }
+document.querySelectorAll('[data-modal]').forEach(modal => {
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(modal); });
+    modal.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeModal(modal)));
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') document.querySelectorAll('[data-modal]').forEach(closeModal);
+});
+
+// ── Change my password ───────────────────────────────────────────────────────
+$('btnChangePw').addEventListener('click', () => {
+    $('pwForm').reset();
+    setMessage($('pwMessage'), '');
+    openModal('pwModal');
+    $('pwCurrent').focus();
+});
+$('pwForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const current = $('pwCurrent').value, next = $('pwNew').value;
+    if (next.length < 8) return setMessage($('pwMessage'), 'The new password must be at least 8 characters.', 'error');
+    if (next !== $('pwRepeat').value) return setMessage($('pwMessage'), 'The two new passwords do not match.', 'error');
+    $('pwSubmit').disabled = true;
+    try {
+        await api('/api/auth/change-password', { method: 'POST', body: { current_password: current, new_password: next } });
+        $('pwForm').reset();
+        setMessage($('pwMessage'), 'Password changed.', 'ok');
+    } catch (err) {
+        setMessage($('pwMessage'), err.message, 'error');
+    } finally {
+        $('pwSubmit').disabled = false;
+    }
+});
+
+// ── Admin: team accounts ─────────────────────────────────────────────────────
+function generatePassword(length = 12) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';   // no look-alike characters
+    const buf = new Uint32Array(length);
+    crypto.getRandomValues(buf);
+    return Array.from(buf, n => chars[n % chars.length]).join('');
+}
+function smallButton(label, onClick, disabled) {
+    const b = h('button', 'rounded border border-[#c5ccc5] px-2 py-1 text-xs text-[#3a453a] hover:bg-[#f0f2f0] disabled:cursor-not-allowed disabled:opacity-40', label);
+    b.type = 'button';
+    b.disabled = !!disabled;
+    b.addEventListener('click', onClick);
+    return b;
+}
+async function updateAccount(user, changes, okText) {
+    try {
+        await api('/api/admin/users/' + user.id, { method: 'PATCH', body: changes });
+        setMessage($('usersMessage'), okText, 'ok');
+    } catch (err) {
+        setMessage($('usersMessage'), err.message, 'error');
+    }
+    loadUsers();
+}
+function renderUsers(users) {
+    const body = $('usersBody');
+    body.replaceChildren();
+    for (const u of users) {
+        const isMe = u.id === authSession.user.id;
+        const tr = h('tr', 'border-t border-[#dde3dd]' + (u.is_active ? '' : ' bg-[#f7f8f7] text-[#8a968a]'));
+        tr.append(
+            h('td', 'px-3 py-2', u.name + (isMe ? ' (you)' : '')),
+            h('td', 'px-3 py-2 font-mono text-xs', u.email),
+            h('td', 'px-3 py-2', u.role),
+            h('td', 'px-3 py-2', u.is_active ? 'Active' : 'Disabled')
+        );
+        const actions = h('td', 'flex flex-wrap gap-1 px-3 py-2');
+        actions.append(
+            smallButton(u.is_active ? 'Disable' : 'Enable',
+                () => updateAccount(u, { is_active: !u.is_active }, `${u.name} is now ${u.is_active ? 'disabled' : 'active'}.`), isMe),
+            smallButton(u.role === 'admin' ? 'Make member' : 'Make admin',
+                () => updateAccount(u, { role: u.role === 'admin' ? 'member' : 'admin' }, `${u.name} is now ${u.role === 'admin' ? 'a member' : 'an admin'}.`), isMe),
+            smallButton('Reset password', () => {
+                const pw = prompt(`New temporary password for ${u.name} (at least 8 characters):`, generatePassword());
+                if (pw) updateAccount(u, { password: pw }, `Password for ${u.name} reset to: ${pw}`);
+            })
+        );
+        tr.append(actions);
+        body.append(tr);
+    }
+}
+async function loadUsers() {
+    try {
+        const data = await api('/api/admin/users');
+        renderUsers(data.users);
+    } catch (err) {
+        setMessage($('usersMessage'), err.message, 'error');
+    }
+}
+$('btnUsers').addEventListener('click', () => {
+    setMessage($('usersMessage'), '');
+    openModal('usersModal');
+    loadUsers();
+});
+$('newGenerate').addEventListener('click', () => { $('newPassword').value = generatePassword(); });
+$('newUserForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const body = {
+        name: $('newName').value.trim(),
+        email: $('newEmail').value.trim(),
+        password: $('newPassword').value,
+        role: $('newRole').value
+    };
+    if (!body.name || !body.email || !body.password) return setMessage($('usersMessage'), 'Fill in name, email and password.', 'error');
+    $('newSubmit').disabled = true;
+    try {
+        await api('/api/admin/users', { method: 'POST', body });
+        setMessage($('usersMessage'), `Account created for ${body.email}. Temporary password: ${body.password}`, 'ok');
+        $('newUserForm').reset();
+        loadUsers();
+    } catch (err) {
+        setMessage($('usersMessage'), err.message, 'error');
+    } finally {
+        $('newSubmit').disabled = false;
+    }
+});
+
+// ── Start-up: restore a saved session or show the sign-in screen ─────────────
+async function initAuth() {
+    const stored = loadSession();
+    if (!stored) { showLogin(); return; }
+    authSession = stored;
+    showLoading('Connecting to the server… (up to 30 seconds if it was asleep)');
+    try {
+        const res = await fetch(API_BASE + '/api/auth/me', { headers: { Authorization: 'Bearer ' + stored.token } });
+        if (res.status === 401) { clearSession(); showLogin('Please sign in again.'); return; }
+        if (!res.ok) throw new Error('server');
+        authSession.user = (await res.json()).user;
+        onSignedIn();
+    } catch (e) {
+        clearSession();
+        showLogin('Cannot reach the server. Check your internet and sign in again.');
+    }
+}
+initAuth();
+</script>
+
 <script>
 // ─── Config ───────────────────────────────────────────────────────────────────
-const BACKEND_URL = 'https://mgrs-validator-backend.onrender.com/api/chat';
+const BACKEND_URL = API_BASE + '/api/chat';   // API_BASE is defined in the Step 4 sign-in script above
 const VISION_MODEL = 'qwen3-vl-plus';   // vision-capable
 const TEXT_MODEL   = 'qwen-plus';        // text-only fallback
 
@@ -1303,7 +1714,7 @@ function splitScientificName(fullName) {
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
 async function callAPI(model, messages) {
-    const res = await fetch(BACKEND_URL, {
+    const res = await authFetch(BACKEND_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, messages, temperature: 0.1 })
