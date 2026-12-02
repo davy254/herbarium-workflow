@@ -44,6 +44,14 @@ def proxy_chat():
             "details": response.text
         }), response.status_code
 
+@app.route('/api/health')
+def health():
+    try:
+        # your DB check here
+        return {'status': 'ok'}, 200
+    except Exception as e:
+        return {'status': 'error', 'detail': str(e)}, 503   
+
 if __name__ == '__main__':
     print("✅ Backend server running on port 5000")
     port = int(os.environ.get('PORT', 5000))
