@@ -3,57 +3,74 @@ from flask_cors import CORS
 import requests
 import os
 
-app = Flask(__name__)
-CORS(app, origins=[
-    "http://localhost:5500",           # for local development
-    "https://davy254.github.io"   # for live frontend
-])
+try:  # local development convenience: read .env if python-dotenv is installed
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
-API_KEY = "sk-mr-ef491305ef0308717e6249b95666e2c57865e85c07f21a4534c32fa3ee7b9ebf"
+from db import database_configured, db_ping
+
+app = Flask(__name__)
+
+DEFAULT_ORIGINS = "http://localhost:5500,http://localhost:8000,https://davy254.github.io"
+ALLOWED_ORIGINS = [
+    o.strip() for o in os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()
+]
+CORS(app, origins=ALLOWED_ORIGINS, allow_headers=["Content-Type", "Authorization"])
+
+# Secrets live in environment variables (Render dashboard / local .env), never in the repo.
+API_KEY = os.environ.get("MULE_API_KEY")
 API_URL = "https://api.mulerouter.ai/vendors/openai/v1/chat/completions"
+
+
+@app.route('/api/health', methods=['GET'])
+def health():
+    """Quick check for Render and for us: is the API up, and can it reach Neon?"""
+    db_state = None
+    if database_configured():
+        db_state = db_ping()
+    return jsonify({"ok": True, "db": db_state})
+
 
 @app.route('/api/chat', methods=['POST'])
 def proxy_chat():
-    data = request.json
+    # NOTE: still open to anyone for now; Step 2 puts it behind login.
+    if not API_KEY:
+        return jsonify({"error": "Server is missing MULE_API_KEY"}), 500
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Expected a JSON body"}), 400
+
     headers = {
         'Authorization': f'Bearer {API_KEY}',
         'Content-Type': 'application/json'
     }
-    
-    # Debug: Show what model is being requested
-    print(f"\n--- Sending request to MuleRouter ---")
-    print(f"Model requested: {data.get('model')}")
-    
-    # Forward the request to MuleRouter
-    response = requests.post(API_URL, json=data, headers=headers)
-    
-    # Debug: Print exactly what MuleRouter returned
-    print(f"MuleRouter Status Code: {response.status_code}")
-    print(f"MuleRouter Raw Response: {response.text[:500]}") 
-    print("---------------------------------------\n")
-    
-    # Try to parse the response as JSON
+
+    app.logger.info("LLM request: model=%s", data.get('model'))
+
+    try:
+        response = requests.post(API_URL, json=data, headers=headers, timeout=120)
+    except requests.exceptions.RequestException as e:
+        app.logger.error("MuleRouter request failed: %s", e)
+        return jsonify({"error": "Could not reach the model provider"}), 502
+
+    app.logger.info("MuleRouter status: %s", response.status_code)
+
     try:
         return jsonify(response.json()), response.status_code
     except requests.exceptions.JSONDecodeError:
-        # If MuleRouter returned HTML or plain text instead of JSON, catch it!
-        print("❌ ERROR: MuleRouter did not return valid JSON!")
+        # Provider returned HTML or plain text instead of JSON.
+        app.logger.error("MuleRouter did not return valid JSON (status %s)", response.status_code)
         return jsonify({
             "error": "Invalid response from MuleRouter",
             "status_code": response.status_code,
-            "details": response.text
+            "details": response.text[:500]
         }), response.status_code
 
-@app.route('/api/health')
-def health():
-    try:
-        # your DB check here
-        return {'status': 'ok'}, 200
-    except Exception as e:
-        return {'status': 'error', 'detail': str(e)}, 503   
 
 if __name__ == '__main__':
-    print("✅ Backend server running on port 5000")
     port = int(os.environ.get('PORT', 5000))
+    print(f"✅ Backend server running on port {port}")
     app.run(host='0.0.0.0', port=port)
-    
