@@ -287,6 +287,27 @@
             background: #f4faf5;
             box-shadow: inset 0 0 0 1.5px #3d9e5e;
         }
+        /* Empty editable fields are tinted green so it is obvious what can still be filled in */
+        .field-val[contenteditable="true"].is-empty {
+            background: #eaf6ee;
+            box-shadow: inset 0 0 0 1px #b7dfc3;
+        }
+        .field-val[contenteditable="true"].is-empty:hover { background: #e0f2e6; }
+        .field-val[contenteditable="true"].is-empty:focus {
+            background: #f4faf5;
+            box-shadow: inset 0 0 0 1.5px #3d9e5e;
+        }
+        .final-mgrs[contenteditable="true"].is-empty {
+            background: rgba(61,158,94,0.22);
+            box-shadow: inset 0 0 0 1px rgba(61,158,94,0.55);
+        }
+        #rElevation:empty::before {
+            content: attr(data-placeholder);
+            color: #5d9c72;
+            font-family: 'Inter', sans-serif;
+            font-style: italic;
+            pointer-events: none;
+        }
         .editable-hint {
             font-size: 0.6875rem;
             color: #8a9a8a;
@@ -665,7 +686,7 @@
                     </div>
                     <div class="field-row">
                         <div class="field-key">Elevation<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(metres, type it)</span></div>
-                        <div class="field-val" id="rElevation" contenteditable="true" spellcheck="false" title="Type metres, for example 1520. Feet are converted: 5000 ft">—</div>
+                        <div class="field-val" id="rElevation" contenteditable="true" spellcheck="false" data-placeholder="Type metres, e.g. 1520" title="Type metres, for example 1520. Feet are converted: 5000 ft"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Habitat<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(the site)</span></div>
@@ -1494,7 +1515,7 @@ window.addEventListener('beforeunload', e => {
 <script>
 // ═══════════════ Step 6: manual elevation ═══════════════
 // The name of the elevation column in the BRAHMS import template. Change it here if BRAHMS spells it differently.
-const BRAHMS_ELEVATION_HEADER = 'Elevation';
+const BRAHMS_ELEVATION_HEADER = 'Elavation';
 
 // Turns what a person typed into metres. Accepts 1520, 1,520, 1520,5, "1520 m", "5000 ft" (converted).
 // Returns { value } on success (value is null when the field is empty) or { error }.
@@ -1529,6 +1550,32 @@ function parseElevation(text) {
     if (value < -500 || value > 9000) return { error: 'Elevation must be between -500 and 9000 metres.' };
     return { value, converted };
 }
+
+// Mark every empty editable field of the results panel (empty, or showing the "—" placeholder) so CSS can tint it green.
+function refreshEmptyMarks() {
+    document.querySelectorAll('#resultsAll [contenteditable="true"]').forEach(el => {
+        const text = el.innerText.trim();
+        el.classList.toggle('is-empty', text === '' || text === '—');
+    });
+}
+(function watchEmptyFields() {
+    const root = document.getElementById('resultsAll');
+    if (!root) return;
+    let queued = false;
+    const schedule = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; refreshEmptyMarks(); });
+    };
+    // runs whenever the panel's text changes: extraction, "View", saving, or typing
+    new MutationObserver(schedule).observe(root, { childList: true, characterData: true, subtree: true });
+    root.addEventListener('input', e => {
+        // a browser may leave a stray <br> in an emptied field, which would hide the placeholder
+        if (e.target.id === 'rElevation' && e.target.innerText.trim() === '') e.target.innerHTML = '';
+        schedule();
+    });
+    refreshEmptyMarks();
+})();
 
 function showElevationError(message) {
     const msg = document.getElementById('elevationMsg');
@@ -3317,7 +3364,7 @@ function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, 
     const id = 'sp_' + (++specimenCounter);
     // Elevation is never read from the label. Show a carried-over value (when processing again) or an empty field.
     const elevField = document.getElementById('rElevation');
-    if (elevField) elevField.innerText = (claim && claim.elevation != null) ? String(claim.elevation) : '—';
+    if (elevField) elevField.innerText = (claim && claim.elevation != null) ? String(claim.elevation) : '';
     showElevationError('');
     const barcode = claim ? claim.barcode : generateBarcode();   // claim = the record already registered on the server
     const instituteCode = getInstituteCode();
@@ -3421,7 +3468,7 @@ function saveCorrections() {
     showElevationError('');
     record.elevation = elev.value;
     const elevField = document.getElementById('rElevation');
-    if (elevField) elevField.innerText = elev.value == null ? '—' : String(elev.value);   // show the cleaned value (feet become metres)
+    if (elevField) elevField.innerText = elev.value == null ? '' : String(elev.value);   // show the cleaned value (feet become metres)
 
     record.species     = readField('rSpecies');
     record.author      = readField('rAuthor');
