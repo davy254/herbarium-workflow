@@ -664,6 +664,10 @@
                         <div class="field-val" id="rDate" contenteditable="true" spellcheck="false">—</div>
                     </div>
                     <div class="field-row">
+                        <div class="field-key">Elevation<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(metres, type it)</span></div>
+                        <div class="field-val" id="rElevation" contenteditable="true" spellcheck="false" title="Type metres, for example 1520. Feet are converted: 5000 ft">—</div>
+                    </div>
+                    <div class="field-row">
                         <div class="field-key">Habitat<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(the site)</span></div>
                         <div class="field-val" id="rHabitat" contenteditable="true" spellcheck="false" style="white-space:pre-wrap;line-height:1.5;">—</div>
                     </div>
@@ -718,6 +722,7 @@
                     <button class="btn-outline" id="saveCorrectionsBtn" style="background:#e8ede8;">Save corrections to this specimen</button>
                     <span class="save-status" id="saveStatus">✓ saved</span>
                 </div>
+                <div id="elevationMsg" role="alert" style="display:none;color:#d04a3c;font-size:0.75rem;margin-top:6px;"></div>
             </div>
 
         </div>
@@ -753,6 +758,7 @@
                     <th>Date</th>
                     <th>Collector</th>
                     <th>Field #</th>
+                    <th>Elev (m)</th>
                     <th>Status</th>
                     <th></th>
                 </tr>
@@ -1028,9 +1034,12 @@ $('btnSignOut').addEventListener('click', () => {
 // ── Modals ───────────────────────────────────────────────────────────────────
 function openModal(id) { show($(id)); }
 function closeModal(el) { hide(el); }
-document.querySelectorAll('[data-modal]').forEach(modal => {
-    modal.addEventListener('click', e => { if (e.target === modal) closeModal(modal); });
-    modal.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeModal(modal)));
+// One click handler for every dialog (also dialogs added later in the page): a [data-close]
+// button closes its dialog, and so does a click on the dark area around it.
+document.addEventListener('click', e => {
+    const closer = e.target.closest('[data-close]');
+    if (closer) { const modal = closer.closest('[data-modal]'); if (modal) closeModal(modal); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute('data-modal')) closeModal(e.target);
 });
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') document.querySelectorAll('[data-modal]').forEach(closeModal);
@@ -1345,7 +1354,7 @@ async function openDetails(id) {
 async function claimForProcessing(item, file, thumbSrc) {
     if (item.existing) {                                   // "Process again": keep barcode + image name
         const sp = item.existing;
-        return { serverId: sp.id, version: sp.version, barcode: sp.barcode, imageFilename: sp.image_filename };
+        return { serverId: sp.id, version: sp.version, barcode: sp.barcode, imageFilename: sp.image_filename, elevation: sp.elevation_m };
     }
     const ext = extensionFromDataUrl(thumbSrc);
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -1480,6 +1489,53 @@ $('syncIndicator').addEventListener('click', retryUnsynced);
 window.addEventListener('beforeunload', e => {
     if (typeof allSpecimens !== 'undefined' && allSpecimens.length > 0) { e.preventDefault(); e.returnValue = ''; }
 });
+</script>
+
+<script>
+// ═══════════════ Step 6: manual elevation ═══════════════
+// The name of the elevation column in the BRAHMS import template. Change it here if BRAHMS spells it differently.
+const BRAHMS_ELEVATION_HEADER = 'Elevation';
+
+// Turns what a person typed into metres. Accepts 1520, 1,520, 1520,5, "1520 m", "5000 ft" (converted).
+// Returns { value } on success (value is null when the field is empty) or { error }.
+function parseElevation(text) {
+    const t = String(text == null ? '' : text).trim();
+    if (!t || t === '—') return { value: null };
+
+    const m = t.match(/^(-?[\d.,]+)\s*([A-Za-z']*)\.?$/);
+    if (!m) return { error: 'Elevation must be one number, for example 1520 (metres). You can also type 5000 ft.' };
+
+    let num = m[1];
+    if (num.includes(',')) {
+        // "1,520" and "1,520.5" use the comma as a thousands separator; "1520,5" uses it as a decimal point
+        num = (num.includes('.') || /^-?\d{1,3}(,\d{3})+$/.test(num)) ? num.replace(/,/g, '') : num.replace(',', '.');
+    }
+    let value = Number(num);
+    if (!Number.isFinite(value) || num === '' || /^-?\.?$/.test(num)) {
+        return { error: 'Elevation must be one number, for example 1520 (metres).' };
+    }
+
+    const unit = m[2].toLowerCase();
+    let converted = false;
+    if (['', 'm', 'metre', 'metres', 'meter', 'meters'].includes(unit)) {
+        // already metres
+    } else if (['ft', 'feet', 'foot', "'"].includes(unit)) {
+        value = value * 0.3048;
+        converted = true;
+    } else {
+        return { error: `Unknown unit "${m[2]}". Use metres (m) or feet (ft).` };
+    }
+    value = Math.round(value * 10) / 10;
+    if (value < -500 || value > 9000) return { error: 'Elevation must be between -500 and 9000 metres.' };
+    return { value, converted };
+}
+
+function showElevationError(message) {
+    const msg = document.getElementById('elevationMsg');
+    const field = document.getElementById('rElevation');
+    if (msg) { msg.textContent = message || ''; msg.style.display = message ? 'block' : 'none'; }
+    if (field) field.style.outline = message ? '2px solid #d04a3c' : '';
+}
 </script>
 
 <script>
@@ -2359,6 +2415,12 @@ const MONTH_NAME_TO_NUM = {
     dec: 12, december: 12
 };
 
+// Two-digit years: 00 up to this year's last two digits mean 2000s, anything higher means 1900s (80 -> 1980).
+function expandTwoDigitYear(yy) {
+    return yy <= (new Date().getFullYear() % 100) ? 2000 + yy : 1900 + yy;
+}
+const ROMAN_MONTHS = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+
 function parseDateComponents(dateStr) {
     if (!dateStr) return { day: null, month: null, year: null };
     const s = String(dateStr).trim();
@@ -2367,16 +2429,36 @@ function parseDateComponents(dateStr) {
     let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
     if (m) return { year: +m[1], month: +m[2], day: +m[3] };
 
-    // Numeric day-first: DD-MM-YYYY or DD/MM/YYYY (day-first is the
-    // convention used throughout this tool and in Kenyan/British usage)
-    m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
-    if (m) return { day: +m[1], month: +m[2], year: +m[3] };
+    // Numeric day-first: DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, also with a two-digit year (7-6-80).
+    // Day-first is the convention used throughout this tool and in Kenyan/British usage. If the
+    // second number is above 12 it cannot be a month, so the label must be month-first: swap them.
+    m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})$/);
+    if (m) {
+        let day = +m[1], month = +m[2];
+        const year = m[3].length === 2 ? expandTwoDigitYear(+m[3]) : +m[3];
+        if (month > 12 && day <= 12) [day, month] = [month, day];
+        if (day >= 1 && day <= 31 && month >= 1 && month <= 12) return { day, month, year };
+    }
+
+    // Roman-numeral month, common on herbarium labels: 12.III.1985 / 7-VI-80
+    m = s.match(/^(\d{1,2})\s*[.\-\/\s]\s*(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\s*[.\-\/\s]\s*(\d{4}|\d{2})$/i);
+    if (m) {
+        const year = m[3].length === 2 ? expandTwoDigitYear(+m[3]) : +m[3];
+        return { day: +m[1], month: ROMAN_MONTHS[m[2].toUpperCase()], year };
+    }
 
     // "11 Jan 1981" / "23 May 1979" / "11 January 1981"
     m = s.match(/\b(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})\b/);
     if (m) {
         const mon = MONTH_NAME_TO_NUM[m[2].toLowerCase()];
         if (mon) return { day: +m[1], month: mon, year: +m[3] };
+    }
+
+    // "11 Jan 80" / "11 Jan '80": month name with a two-digit year
+    m = s.match(/\b(\d{1,2})\s+([A-Za-z]+)\.?\s+'?(\d{2})\b(?!\d)/);
+    if (m) {
+        const mon = MONTH_NAME_TO_NUM[m[2].toLowerCase()];
+        if (mon) return { day: +m[1], month: mon, year: expandTwoDigitYear(+m[3]) };
     }
 
     // "Jan 11, 1981" / "January 11 1981"
@@ -3233,6 +3315,10 @@ let currentSpecimenId = null; // which specimen's data is currently shown in the
 
 function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method, claim) {
     const id = 'sp_' + (++specimenCounter);
+    // Elevation is never read from the label. Show a carried-over value (when processing again) or an empty field.
+    const elevField = document.getElementById('rElevation');
+    if (elevField) elevField.innerText = (claim && claim.elevation != null) ? String(claim.elevation) : '—';
+    showElevationError('');
     const barcode = claim ? claim.barcode : generateBarcode();   // claim = the record already registered on the server
     const instituteCode = getInstituteCode();
 
@@ -3286,8 +3372,11 @@ function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, 
         statusNote: null,
         sync: claim ? 'saving' : 'local',
         syncError: null,
-        pendingChange: null
+        pendingChange: null,
+        elevation: (claim && claim.elevation != null) ? claim.elevation : null   // typed in by a person (Step 6)
     };
+    // Processing the same specimen again replaces its old row (the old one has a stale version and would be exported twice).
+    if (claim && claim.serverId) allSpecimens = allSpecimens.filter(r => r.serverId !== claim.serverId);
     allSpecimens.push(record);
     currentSpecimenId = id;
     renderSpecimenTable();
@@ -3325,6 +3414,14 @@ function saveCorrections() {
         const el = document.getElementById(id);
         return el ? el.innerText.trim() : '';
     };
+
+    // Step 6: check the typed elevation first. If it is not valid, nothing is saved.
+    const elev = parseElevation(readField('rElevation'));
+    if (elev.error) { showElevationError(elev.error); return; }
+    showElevationError('');
+    record.elevation = elev.value;
+    const elevField = document.getElementById('rElevation');
+    if (elevField) elevField.innerText = elev.value == null ? '—' : String(elev.value);   // show the cleaned value (feet become metres)
 
     record.species     = readField('rSpecies');
     record.author      = readField('rAuthor');
@@ -3790,6 +3887,7 @@ function renderSpecimenTable() {
             <td style="font-size:0.78rem;">${escapeHtml(r.date) || '—'}</td>
             <td style="font-size:0.78rem;">${escapeHtml(collectorName) || '—'}</td>
             <td style="font-size:0.78rem;">${escapeHtml(fieldNumber) || '<span class="sp-empty-cell">—</span>'}</td>
+            <td style="font-size:0.78rem;">${r.elevation != null ? escapeHtml(String(r.elevation)) : '<span class="sp-empty-cell">—</span>'}</td>
             <td>${statusBadgeHtml(r)}</td>
             <td>
                 <div class="row-actions">
@@ -3896,6 +3994,7 @@ function exportBRAHMSXLSX() {
         'Determined By', 'Determination Date',
         'Country', 'Gazetteer', 'Locality Notes',
         'Latitude', 'Longitude', 'Map Grid Area', 'Georef Source',
+        BRAHMS_ELEVATION_HEADER,
         'Habitat', 'Habit',
         'Image Filename',
         'Barcode', 'Institute Code', 'Accession Number', 'Herbarium Code', 'Type Status', 'Duplicates',
@@ -3928,6 +4027,7 @@ function exportBRAHMSXLSX() {
             r.lat != null ? Number(r.lat.toFixed(6)) : '',
             r.lon != null ? Number(r.lon.toFixed(6)) : '',
             r.finalMGRS, r.geoSource,
+            r.elevation != null ? r.elevation : '',
             r.habitat, r.habit,
             r.imageFilename,
             r.barcode || '', r.instituteCode || '', '', '', '', '', // Barcode (UUID) and Institute Code are populated by this tool; Accession / Herbarium Code / Type Status / Duplicates are still assigned at accessioning
