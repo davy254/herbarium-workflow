@@ -301,13 +301,20 @@
             background: rgba(61,158,94,0.22);
             box-shadow: inset 0 0 0 1px rgba(61,158,94,0.55);
         }
-        #rElevation:empty::before {
+        /* An empty field shows its hint text instead of a dash. The hint is never part of the value. */
+        [data-placeholder]:empty::before {
             content: attr(data-placeholder);
-            color: #5d9c72;
+            color: #a3b0a3;
             font-family: 'Inter', sans-serif;
             font-style: italic;
+            font-weight: 400;
+            letter-spacing: 0;
             pointer-events: none;
         }
+        .field-val[contenteditable="true"][data-placeholder]:empty::before { color: #5d9c72; }
+        .final-mgrs[data-placeholder]:empty::before { color: rgba(232,237,232,0.55); font-size: 0.95rem; }
+        .final-note[data-placeholder]:empty::before { color: #6b7a6b; }
+        .preview-badge:empty { display: none; }
         .editable-hint {
             font-size: 0.6875rem;
             color: #8a9a8a;
@@ -574,7 +581,7 @@
 
         <div class="preview-wrap" id="previewWrap">
             <img id="imagePreview" alt="Specimen preview">
-            <span class="preview-badge" id="methodBadge">—</span>
+            <span class="preview-badge" id="methodBadge"></span>
             <button class="btn-clear" id="clearBtn" title="Clear image">✕</button>
         </div>
 
@@ -630,15 +637,15 @@
                 <div class="field-group">
                     <div class="field-row">
                         <div class="field-key">Species</div>
-                        <div class="field-val" id="rSpecies" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rSpecies" contenteditable="true" spellcheck="false" data-placeholder="Not found. Type the species name"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Author citation</div>
-                        <div class="field-val" id="rAuthor" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rAuthor" contenteditable="true" spellcheck="false" data-placeholder="Author citation, if any"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Recorded MGRS</div>
-                        <div class="field-val" id="rMGRS">—</div>
+                        <div class="field-val" id="rMGRS" data-placeholder="None on the label"></div>
                     </div>
                     <div class="field-row" id="schemeOverrideWrap" style="display:none;">
                         <div class="field-key">Grid Scheme</div>
@@ -654,35 +661,35 @@
                     </div>
                     <div class="field-row">
                         <div class="field-key">Locality</div>
-                        <div class="field-val" id="rLocality" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rLocality" contenteditable="true" spellcheck="false" data-placeholder="Not found. Type the locality"></div>
                     </div>
                     <div class="field-row" id="rowLocalityCorrected" style="display:none">
                         <div class="field-key">Locality (corrected)</div>
-                        <div class="field-val" id="rLocalityCorrected" style="color:#2a6e3e">—</div>
+                        <div class="field-val" id="rLocalityCorrected" style="color:#2a6e3e" data-placeholder="No correction"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Locality used<br>(geocoding)</div>
-                        <div class="field-val" id="rLocalityUsed" style="color:#2a4e82">—</div>
+                        <div class="field-val" id="rLocalityUsed" style="color:#2a4e82" data-placeholder="Not resolved"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Collector</div>
-                        <div class="field-val" id="rCollector" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rCollector" contenteditable="true" spellcheck="false" data-placeholder="Collector name"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Field Number</div>
-                        <div class="field-val" id="rFieldNumber" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rFieldNumber" contenteditable="true" spellcheck="false" data-placeholder="Field number, e.g. 140"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Barcode<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(unique ID)</span></div>
-                        <div class="field-val" id="rBarcode" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rBarcode" contenteditable="true" spellcheck="false" data-placeholder="Barcode"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Image Filename<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(links photo↔row)</span></div>
-                        <div class="field-val" id="rImageFilename" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rImageFilename" contenteditable="true" spellcheck="false" data-placeholder="Photo file name"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Date</div>
-                        <div class="field-val" id="rDate" contenteditable="true" spellcheck="false">—</div>
+                        <div class="field-val" id="rDate" contenteditable="true" spellcheck="false" data-placeholder="DD-MM-YYYY"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Elevation<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(metres, type it)</span></div>
@@ -690,19 +697,19 @@
                     </div>
                     <div class="field-row">
                         <div class="field-key">Habitat<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(the site)</span></div>
-                        <div class="field-val" id="rHabitat" contenteditable="true" spellcheck="false" style="white-space:pre-wrap;line-height:1.5;">—</div>
+                        <div class="field-val" id="rHabitat" contenteditable="true" spellcheck="false" style="white-space:pre-wrap;line-height:1.5;" data-placeholder="Site and vegetation"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Habit<br><span style="font-weight:400;color:#b8c4b8;font-size:0.68rem;">(the plant)</span></div>
-                        <div class="field-val" id="rHabit" contenteditable="true" spellcheck="false" style="white-space:pre-wrap;line-height:1.5;">—</div>
+                        <div class="field-val" id="rHabit" contenteditable="true" spellcheck="false" style="white-space:pre-wrap;line-height:1.5;" data-placeholder="Growth form, height, flowers"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Extraction via</div>
-                        <div class="field-val" id="rMethod">—</div>
+                        <div class="field-val" id="rMethod" data-placeholder="Not recorded"></div>
                     </div>
                     <div class="field-row">
                         <div class="field-key">Geocoded via</div>
-                        <div class="field-val" id="rGeoSource">—</div>
+                        <div class="field-val" id="rGeoSource" data-placeholder="Not geocoded"></div>
                     </div>
                 </div>
             </div>
@@ -717,11 +724,11 @@
                 <div class="coords-row">
                     <div class="coord-card">
                         <div class="coord-card-label">Lat / Lon</div>
-                        <div class="coord-card-val" id="rLatLon">—</div>
+                        <div class="coord-card-val" id="rLatLon" data-placeholder="Not calculated"></div>
                     </div>
                     <div class="coord-card">
                         <div class="coord-card-label">Derived MGRS</div>
-                        <div class="coord-card-val" id="rCalcMGRS">—</div>
+                        <div class="coord-card-val" id="rCalcMGRS" data-placeholder="Not calculated"></div>
                     </div>
                 </div>
                 <div class="save-corrections-row">
@@ -737,16 +744,66 @@
 
             <div class="final-block mt-3">
                 <div class="final-label">Corrected MGRS</div>
-                <div class="final-mgrs" id="finalMGRS" contenteditable="true" spellcheck="false">—</div>
-                <div class="final-note mt-3" id="finalNote">—</div>
+                <div class="final-mgrs" id="finalMGRS" contenteditable="true" spellcheck="false" data-placeholder="Type the MGRS reference"></div>
+                <div class="final-note mt-3" id="finalNote" data-placeholder="No note"></div>
                 <div class="save-corrections-row">
                     <button class="btn-outline" id="saveCorrectionsBtn" style="background:#e8ede8;">Save corrections to this specimen</button>
                     <span class="save-status" id="saveStatus">✓ saved</span>
+                    <button class="btn-outline" id="leaveOutBtn" type="button" style="margin-left:auto;" title="Skip this specimen on purpose (a reason is required)">Leave out…</button>
                 </div>
                 <div id="elevationMsg" role="alert" style="display:none;color:#d04a3c;font-size:0.75rem;margin-top:6px;"></div>
             </div>
 
         </div>
+    </div>
+</div>
+
+<!-- ═══════════════ Step 7: team queue (saved specimens, loaded from the database) ═══════════════ -->
+<div class="batch-section" id="queueSection">
+    <div class="batch-header">
+        <div class="panel-label" style="margin-bottom:0;">Team queue (<span id="queueTotal">0</span>)</div>
+        <div class="batch-actions" style="align-items:center;flex-wrap:wrap;">
+            <input id="queueSearch" type="search" placeholder="Search species, collector, barcode…" autocomplete="off"
+                class="w-64 max-w-full rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm outline-none focus:border-[#3d9e5e]">
+            <label class="flex items-center gap-1.5 text-sm text-[#3a453a]">
+                <input id="queueMine" type="checkbox" class="h-4 w-4 rounded border-[#c5ccc5]"> Mine only
+            </label>
+            <button class="btn-outline" id="queueRefresh" type="button">Refresh</button>
+        </div>
+    </div>
+    <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+        Every specimen anyone on the team has registered. This list is read from the team database, so it is still here after a reload.
+        Photos stay on the computer that processed them.
+    </div>
+    <div id="queueTabs" class="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Filter the team queue"></div>
+    <p id="queueHint" class="mb-3 hidden text-xs text-[#6b7a6b]"></p>
+    <p id="queueMessage" role="status" class="mb-3 hidden rounded-md px-3 py-2 text-sm"></p>
+    <div id="queueWrap">
+        <div class="batch-empty" id="queueEmpty">Loading the team queue…</div>
+        <div style="overflow-x:auto;">
+            <table class="specimen-table" id="queueTable" style="display:none;">
+                <thead>
+                    <tr>
+                        <th>Barcode</th>
+                        <th>Species</th>
+                        <th>Collector</th>
+                        <th>Final MGRS</th>
+                        <th>Elev (m)</th>
+                        <th>Status</th>
+                        <th>Last change</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="queueBody"></tbody>
+            </table>
+        </div>
+    </div>
+    <div id="queuePager" class="mt-3 hidden items-center justify-between gap-3 text-xs text-[#6b7a6b]">
+        <span id="queueRange"></span>
+        <span class="flex gap-2">
+            <button class="row-btn" id="queuePrev" type="button">← Previous</button>
+            <button class="row-btn" id="queueNext" type="button">Next →</button>
+        </span>
     </div>
 </div>
 
@@ -999,6 +1056,7 @@ function showLogin(message) {
 function onSignedIn() {
     hide($('authOverlay'));
     updateUserBar();
+    if (typeof initQueue === 'function') initQueue();      // Step 7: load the team queue from the database
 }
 
 $('loginForm').addEventListener('submit', async e => {
@@ -1047,7 +1105,7 @@ function updateUserBar() {
 }
 $('btnSignOut').addEventListener('click', () => {
     const n = (typeof allSpecimens !== 'undefined') ? allSpecimens.length : 0;
-    if (n > 0 && !confirm(`This page holds ${n} specimen(s) in its export batch. They are saved in the team database, but this page cannot re-load them after signing out yet, so export them first. Sign out anyway?`)) return;
+    if (n > 0 && !confirm(`This page holds ${n} specimen(s) in its export batch table. They stay saved in the team database and in the team queue, but this table and the photos on this page are cleared, so download the workbook and photos first. Sign out anyway?`)) return;
     clearSession();
     location.reload();
 });
@@ -1206,6 +1264,27 @@ initAuth();
         <div id="detailsBody" class="text-sm text-[#1a1f1a]"></div>
     </div>
 </div>
+
+<!-- Step 7: Leave out (a written reason is required) -->
+<div id="leaveOutModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <form id="leaveOutForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
+        <h3 class="text-base font-medium text-[#1a1f1a]">Leave out this specimen</h3>
+        <p id="leaveOutWhat" class="break-words text-sm text-[#6b7a6b]"></p>
+        <div>
+            <label for="leaveOutNote" class="mb-1 block text-sm font-medium text-[#3a453a]">Why is it being left out? <span class="font-normal text-red-700">(required)</span></label>
+            <textarea id="leaveOutNote" rows="3" maxlength="500" placeholder="For example: label unreadable, duplicate of another sheet, not a herbarium specimen"
+                class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30"></textarea>
+            <div id="leaveOutReasons" class="mt-2 flex flex-wrap gap-1.5"></div>
+        </div>
+        <p class="text-xs text-[#6b7a6b]">A left-out specimen is kept in the database with this note and is not exported. You can restore it later.</p>
+        <p id="leaveOutMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Cancel</button>
+            <button id="leaveOutSubmit" type="submit" class="rounded-md bg-[#1a1f1a] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#3a453a] disabled:cursor-not-allowed disabled:bg-[#c5ccc5]" disabled>Leave out</button>
+        </div>
+    </form>
+</div>
+
 
 <script>
 // ═══════════════ Step 5: duplicate check + saving every result to the team database ═══════════════
@@ -1411,7 +1490,7 @@ function suggestedStatus(record) {
     const reasons = [];
     if (!record.species) reasons.push('species not found');
     const mgrs = (record.finalMGRS || '').trim();
-    if (!mgrs || mgrs === '—') reasons.push('no MGRS / coordinates');
+    if (!mgrs) reasons.push('no MGRS / coordinates');
     if (/insufficient data|geocoding failed|locality geocoding also failed|^recorded MGRS unparseable$/i.test(record.finalNote || '')) {
         reasons.push(record.finalNote);
     }
@@ -1449,6 +1528,7 @@ async function doSync(record, change) {
         record.sync = 'saved';
         record.syncError = null;
         record.pendingChange = null;
+        if (typeof refreshQueueSoon === 'function') refreshQueueSoon();   // Step 7: keep the team queue current
     } catch (err) {
         record.sync = (err.payload && err.payload.code === 'version_conflict') ? 'conflict' : 'error';
         record.syncError = err.message;
@@ -1490,7 +1570,7 @@ function updateSyncIndicator() {
         el.textContent = '✓ All saved to the team database';
     }
 }
-function refreshSyncUI() { renderSpecimenTable(); updateSyncIndicator(); }
+function refreshSyncUI() { renderSpecimenTable(); updateSyncIndicator(); if (typeof updateLeaveOutButton === 'function') updateLeaveOutButton(); }
 function statusBadgeHtml(r) {
     const badge = (cls, text, title) => `<span class="rounded px-1.5 py-0.5 text-xs font-medium ${cls}" title="${escapeHtml(title || '')}">${escapeHtml(text)}</span>`;
     if (!r.serverId) return '';
@@ -1521,7 +1601,7 @@ const BRAHMS_ELEVATION_HEADER = 'Elavation';
 // Returns { value } on success (value is null when the field is empty) or { error }.
 function parseElevation(text) {
     const t = String(text == null ? '' : text).trim();
-    if (!t || t === '—') return { value: null };
+    if (!t) return { value: null };
 
     const m = t.match(/^(-?[\d.,]+)\s*([A-Za-z']*)\.?$/);
     if (!m) return { error: 'Elevation must be one number, for example 1520 (metres). You can also type 5000 ft.' };
@@ -1551,11 +1631,11 @@ function parseElevation(text) {
     return { value, converted };
 }
 
-// Mark every empty editable field of the results panel (empty, or showing the "—" placeholder) so CSS can tint it green.
+// Mark every empty editable field of the results panel so CSS can tint it green. Empty fields show a placeholder hint (see data-placeholder), never a dash.
 function refreshEmptyMarks() {
     document.querySelectorAll('#resultsAll [contenteditable="true"]').forEach(el => {
         const text = el.innerText.trim();
-        el.classList.toggle('is-empty', text === '' || text === '—');
+        el.classList.toggle('is-empty', text === '');
     });
 }
 (function watchEmptyFields() {
@@ -1570,8 +1650,8 @@ function refreshEmptyMarks() {
     // runs whenever the panel's text changes: extraction, "View", saving, or typing
     new MutationObserver(schedule).observe(root, { childList: true, characterData: true, subtree: true });
     root.addEventListener('input', e => {
-        // a browser may leave a stray <br> in an emptied field, which would hide the placeholder
-        if (e.target.id === 'rElevation' && e.target.innerText.trim() === '') e.target.innerHTML = '';
+        // a browser may leave a stray <br> in an emptied field, which would hide its placeholder
+        if (e.target.hasAttribute && e.target.hasAttribute('data-placeholder') && e.target.innerText.trim() === '') e.target.innerHTML = '';
         schedule();
     });
     refreshEmptyMarks();
@@ -3138,20 +3218,20 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
 
     renderCrossCheckCard(crossCheck);
 
-    document.getElementById('rSpecies').innerHTML   = extracted.species_name   || '<span style="color:#8a9a8a;font-style:italic;font-family:Inter,sans-serif">not found</span>';
-    document.getElementById('rAuthor').innerHTML    = extracted.author_citation || '<span style="color:#8a9a8a;font-style:italic;font-family:Inter,sans-serif">not found</span>';
-    document.getElementById('rMGRS').innerText      = extracted.mgrs_coordinates || '—';
+    document.getElementById('rSpecies').innerText   = extracted.species_name   || '';
+    document.getElementById('rAuthor').innerText    = extracted.author_citation || '';
+    document.getElementById('rMGRS').innerText      = extracted.mgrs_coordinates || '';
     const candidateList = extracted.locality_candidates || [];
     document.getElementById('rLocality').innerText  = candidateList.length > 1
         ? candidateList.join('  →  ')
-        : (originalLocality || extracted.locality || '—');
-    document.getElementById('rCollector').innerText = extracted.collector || '—';
-    document.getElementById('rFieldNumber').innerText = extracted.field_number || '—';
-    document.getElementById('rDate').innerText      = extracted.collection_date || '—';
-    document.getElementById('rHabitat').innerText   = extracted.habitat || '—';
-    document.getElementById('rHabit').innerText     = extracted.habit || '—';
+        : (originalLocality || extracted.locality || '');
+    document.getElementById('rCollector').innerText = extracted.collector || '';
+    document.getElementById('rFieldNumber').innerText = extracted.field_number || '';
+    document.getElementById('rDate').innerText      = extracted.collection_date || '';
+    document.getElementById('rHabitat').innerText   = extracted.habitat || '';
+    document.getElementById('rHabit').innerText     = extracted.habit || '';
     document.getElementById('rMethod').innerText    = method;
-    document.getElementById('rGeoSource').innerText = coords ? coords.source : '—';
+    document.getElementById('rGeoSource').innerText = coords ? coords.source : '';
 
     if (convertedMGRS && convertedMGRS.full) {
         document.getElementById('rGeoSource').innerText = coords ? coords.source : 'not used — MGRS present on label, lat/lon derivation failed';
@@ -3161,7 +3241,7 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
         document.getElementById('rLatLon').innerText = coords
             ? `${coords.lat.toFixed(6)}°, ${coords.lon.toFixed(6)}° (derived from recorded MGRS)`
             : 'Not calculated — MGRS→lat/lon conversion failed (check network/mgrs library)';
-        document.getElementById('rCalcMGRS').innerText = '—';
+        document.getElementById('rCalcMGRS').innerText = '';
 
         const correctionNote = convertedMGRS.corrected
             ? `<br><br><strong>Character-confusion correction applied:</strong> ${convertedMGRS.correctionsApplied.join(', ')} within the numeric easting/northing digits before parsing (common OCR/vision misreads of digits as similar-looking letters).`
@@ -3224,7 +3304,7 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
 
     const localityUsedEl = document.getElementById('rLocalityUsed');
     if (coords) {
-        const usedTerm = coords.matchedTerm || extracted.locality || '—';
+        const usedTerm = coords.matchedTerm || extracted.locality || '';
         localityUsedEl.innerText = usedTerm;
     } else {
         localityUsedEl.innerHTML = '<span style="color:#8a9a8a;font-style:italic;font-family:Inter,sans-serif">not resolved</span>';
@@ -3244,18 +3324,18 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
         document.getElementById('rCalcMGRS').innerText = calcMGRS.full;
     } else {
         document.getElementById('rLatLon').innerText   = 'Not resolved';
-        document.getElementById('rCalcMGRS').innerText = '—';
+        document.getElementById('rCalcMGRS').innerText = '';
     }
 
     const mgrsParseFailed = !!(extracted.mgrs_coordinates && !(convertedMGRS && convertedMGRS.full));
 
     const vCard = document.getElementById('validationCard');
-    let finalMGRS = calcMGRS ? calcMGRS.full : '—';
+    let finalMGRS = calcMGRS ? calcMGRS.full : '';
     let finalNote = 'calculated from locality';
 
     if (!extracted.locality && !extracted.mgrs_coordinates) {
         vCard.innerHTML = `<div class="validation-card fail"><div class="validation-title">No coordinates or locality found</div><div class="validation-body">The label contains neither an MGRS reference nor a recognisable place name. Check image quality and try again.</div></div>`;
-        finalMGRS = '—';
+        finalMGRS = '';
         finalNote = 'insufficient data on label';
     } else if (!coords && mgrsParseFailed) {
         const candidateListStr = candidateList.length > 0 ? `"${candidateList.join('", "')}"` : 'the extracted locality candidates';
@@ -3269,12 +3349,12 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
                 and locality against the label image — manual correction may be needed.
             </div>
         </div>`;
-        finalMGRS = '—';
+        finalMGRS = '';
         finalNote = 'recorded MGRS unparseable and locality geocoding also failed';
     } else if (!coords && !extracted.mgrs_coordinates) {
         const candidateListStr = candidateList.length > 0 ? `"${candidateList.join('", "')}"` : 'the extracted locality candidates';
         vCard.innerHTML = `<div class="validation-card fail"><div class="validation-title">Locality not found in Kenya</div><div class="validation-body">None of ${candidateListStr} could be matched to a location within Kenya. The place names may be misspelled, too vague, or outside Kenya's boundaries.</div></div>`;
-        finalMGRS = '—';
+        finalMGRS = '';
         finalNote = 'geocoding failed — no locality candidate resolved';
     } else if (!extracted.mgrs_coordinates || mgrsParseFailed) {
         const placeLabel = coords.display ? coords.display.split(',')[0] : (coords.matchedTerm || extracted.locality);
@@ -3485,15 +3565,15 @@ function saveCorrections() {
     record.habit        = readField('rHabit');
 
     const editedBarcode = readField('rBarcode');
-    record.barcode = (editedBarcode && editedBarcode !== '—') ? editedBarcode : record.barcode;
-    document.getElementById('rBarcode').innerText = record.barcode || '—';
+    record.barcode = editedBarcode ? editedBarcode : record.barcode;
+    document.getElementById('rBarcode').innerText = record.barcode || '';
 
     // Image filename: keep it non-empty and always carrying the correct
     // extension for the actual photo, even if the person deletes or
     // mistypes the extension while editing the base name.
     const correctExt = extensionFromDataUrl(record.thumb);
     let editedFilename = readField('rImageFilename');
-    if (!editedFilename || editedFilename === '—') {
+    if (!editedFilename) {
         editedFilename = record.imageFilename; // fall back to whatever it already was
     } else if (!new RegExp(`\\.${correctExt}$`, 'i').test(editedFilename)) {
         editedFilename = sanitizeFilenameSegment(editedFilename.replace(/\.[a-zA-Z0-9]+$/, '')) + '.' + correctExt;
@@ -3528,6 +3608,7 @@ function wireSaveCorrectionsButton() {
     if (btn) btn.onclick = saveCorrections;
     wireRegeocodeButton();
     wireSchemeOverrideButton();
+    if (typeof wireLeaveOutButton === 'function') wireLeaveOutButton();   // Step 7
 }
 
 // ── Manual re-geocode ────────────────────────────────────────────────────────
@@ -3923,18 +4004,18 @@ function renderSpecimenTable() {
                 <img class="sp-thumb" src="${r.thumb}" alt="">
                 <div style="font-size:0.62rem;color:#8a9a8a;font-family:'IBM Plex Mono',monospace;max-width:60px;overflow-wrap:break-word;margin-top:3px;">${escapeHtml(r.imageFilename)}</div>
             </td>
-            <td class="sp-mgrs">${escapeHtml(r.barcode) || '<span class="sp-empty-cell">—</span>'}</td>
+            <td class="sp-mgrs">${escapeHtml(r.barcode) || '<span class="sp-empty-cell">no barcode</span>'}</td>
             <td>
                 <span class="sp-species">${escapeHtml(r.species) || '<span class="sp-empty-cell">not found</span>'}</span>
                 ${r.author ? `<br><span style="font-size:0.72rem;color:#8a9a8a">${escapeHtml(r.author)}</span>` : ''}
             </td>
-            <td class="sp-mgrs">${escapeHtml(r.finalMGRS) || '<span class="sp-empty-cell">—</span>'}</td>
-            <td style="font-size:0.72rem;color:#6b7a6b">${escapeHtml(r.geoSource) || '—'}</td>
-            <td style="font-size:0.78rem;max-width:220px;">${escapeHtml(r.localityUsed || r.localityRaw) || '<span class="sp-empty-cell">—</span>'}</td>
-            <td style="font-size:0.78rem;">${escapeHtml(r.date) || '—'}</td>
-            <td style="font-size:0.78rem;">${escapeHtml(collectorName) || '—'}</td>
-            <td style="font-size:0.78rem;">${escapeHtml(fieldNumber) || '<span class="sp-empty-cell">—</span>'}</td>
-            <td style="font-size:0.78rem;">${r.elevation != null ? escapeHtml(String(r.elevation)) : '<span class="sp-empty-cell">—</span>'}</td>
+            <td class="sp-mgrs">${escapeHtml(r.finalMGRS) || '<span class="sp-empty-cell">no MGRS</span>'}</td>
+            <td style="font-size:0.72rem;color:#6b7a6b">${escapeHtml(r.geoSource) || '<span class="sp-empty-cell">none</span>'}</td>
+            <td style="font-size:0.78rem;max-width:220px;">${escapeHtml(r.localityUsed || r.localityRaw) || '<span class="sp-empty-cell">no locality</span>'}</td>
+            <td style="font-size:0.78rem;">${escapeHtml(r.date) || '<span class="sp-empty-cell">no date</span>'}</td>
+            <td style="font-size:0.78rem;">${escapeHtml(collectorName) || '<span class="sp-empty-cell">no collector</span>'}</td>
+            <td style="font-size:0.78rem;">${escapeHtml(fieldNumber) || '<span class="sp-empty-cell">none</span>'}</td>
+            <td style="font-size:0.78rem;">${r.elevation != null ? escapeHtml(String(r.elevation)) : '<span class="sp-empty-cell">not set</span>'}</td>
             <td>${statusBadgeHtml(r)}</td>
             <td>
                 <div class="row-actions">
@@ -3980,7 +4061,8 @@ function renderSpecimenTable() {
 // its "Image Filename" field/column, so the workbook and the photos line up
 // directly for that import.
 async function exportPhotosZip() {
-    if (allSpecimens.length === 0) return;
+    const toExport = exportableSpecimens();       // Step 7: left-out specimens are skipped
+    if (toExport.length === 0) return;
     if (typeof JSZip === 'undefined') {
         alert('ZIP library failed to load (JSZip). Check your network connection and try again.');
         return;
@@ -3995,7 +4077,7 @@ async function exportPhotosZip() {
         const zip = new JSZip();
         const usedNames = new Set();
 
-        allSpecimens.forEach(r => {
+        toExport.forEach(r => {
             let filename = r.imageFilename || `specimen_${r.id}.${extensionFromDataUrl(r.thumb)}`;
             // Guard against two specimens ending up with the same filename
             // (e.g. identical species + field number edited by hand) —
@@ -4029,7 +4111,8 @@ async function exportPhotosZip() {
 }
 
 function exportBRAHMSXLSX() {
-    if (allSpecimens.length === 0) return;
+    const toExport = exportableSpecimens();       // Step 7: left-out specimens are skipped
+    if (toExport.length === 0) return;
     if (typeof XLSX === 'undefined') {
         alert('Excel library failed to load (SheetJS). Check your network connection and try again.');
         return;
@@ -4048,7 +4131,7 @@ function exportBRAHMSXLSX() {
         'Extraction Method', 'Notes'
     ];
 
-    const rows = allSpecimens.map(r => {
+    const rows = toExport.map(r => {
         const speciesParts = (r.species || '').trim().split(/\s+/).filter(Boolean);
         const genus = speciesParts[0] || '';
         const speciesEpithet = speciesParts.slice(1).join(' ');
@@ -4107,6 +4190,340 @@ document.getElementById('clearAllBtn').addEventListener('click', () => {
     renderSpecimenTable();
 });
 wireSaveCorrectionsButton(); // binds the button as it exists in the initial static markup
+</script>
+
+<script>
+// ═══════════════ Step 7: team queue + Leave out ═══════════════
+// The team queue is read straight from the database (GET /api/specimens and /summary), so it survives a
+// reload. It is separate from the "Processed specimens" table above, which only holds what THIS page
+// processed (it needs the photos, and photos are never uploaded to the server).
+const QUEUE_PAGE_SIZE = 25;
+const QUEUE_FILTERS = [
+    { key: 'all',          label: 'All',          statuses: null },
+    { key: 'needs_review', label: 'Needs review', statuses: ['needs_review'] },
+    { key: 'processing',   label: 'In progress',  statuses: ['processing'] },
+    { key: 'processed',    label: 'Processed',    statuses: ['processed'] },
+    { key: 'exported',     label: 'Exported',     statuses: ['exported', 'in_brahms'] },
+    { key: 'failed',       label: 'Failed',       statuses: ['failed'] },
+    { key: 'left_out',     label: 'Left out',     statuses: ['left_out'] }
+];
+const LEAVE_OUT_FROM = ['processing', 'needs_review', 'processed', 'failed'];   // same moves the server allows
+const LEAVE_OUT_REASONS = ['Label unreadable', 'Duplicate of another sheet', 'Not a herbarium specimen', 'Damaged or incomplete sheet'];
+const queueState = { filter: 'all', page: 1, q: '', mine: false, seq: 0, counts: null, total: 0, items: [], loaded: false };
+
+function queueFilter() { return QUEUE_FILTERS.find(f => f.key === queueState.filter) || QUEUE_FILTERS[0]; }
+function queueCount(f) {
+    const c = queueState.counts;
+    if (!c) return null;
+    return f.statuses ? f.statuses.reduce((n, s) => n + (c[s] || 0), 0) : Object.values(c).reduce((a, b) => a + b, 0);
+}
+function heldByOther(sp) {                         // someone else is working on it right now (admins may override)
+    return ['processing', 'needs_review'].includes(sp.status) && sp.claim_active
+        && sp.claimed_by !== authSession.user.id && authSession.user.role !== 'admin';
+}
+let queueFlashTimer = null;
+function queueFlash(text, kind) {
+    setMessage($('queueMessage'), text, kind);
+    clearTimeout(queueFlashTimer);
+    if (text && kind === 'ok') queueFlashTimer = setTimeout(() => setMessage($('queueMessage'), ''), 6000);
+}
+
+// ── Loading ──────────────────────────────────────────────────────────────────
+async function loadQueue() {
+    if (!authSession) return;
+    const seq = ++queueState.seq;                   // a newer request makes an older answer irrelevant
+    const f = queueFilter();
+    const params = new URLSearchParams({ page: queueState.page, page_size: QUEUE_PAGE_SIZE });
+    if (f.statuses) params.set('status', f.statuses.join(','));
+    if (queueState.q) params.set('q', queueState.q);
+    if (queueState.mine) params.set('user', 'me');
+    try {
+        const [list, sum] = await Promise.all([api('/api/specimens?' + params), api('/api/specimens/summary')]);
+        if (seq !== queueState.seq) return;
+        const lastPage = Math.max(1, Math.ceil(list.total / QUEUE_PAGE_SIZE));
+        if (queueState.page > lastPage) { queueState.page = lastPage; return loadQueue(); }   // the last row of a page was just moved away
+        queueState.items = list.items;
+        queueState.total = list.total;
+        queueState.counts = sum.counts;
+        queueState.stale = sum.stale_processing;
+        queueState.loaded = true;
+        if ($('queueMessage').textContent.startsWith('Could not')) queueFlash('');   // clear an old error, keep a success note
+        renderQueue();
+    } catch (err) {
+        if (seq !== queueState.seq) return;
+        queueFlash('Could not load the team queue: ' + err.message, 'error');
+        if (!queueState.loaded) $('queueEmpty').textContent = 'The team queue could not be loaded. Use Refresh to try again.';
+    }
+}
+let queueSoonTimer = null;
+function refreshQueueSoon() {                       // called after saves; waits a moment so several saves make one reload
+    clearTimeout(queueSoonTimer);
+    queueSoonTimer = setTimeout(loadQueue, 700);
+}
+function initQueue() { queueState.page = 1; loadQueue(); }
+
+// ── Drawing ──────────────────────────────────────────────────────────────────
+function renderQueueTabs() {
+    const box = $('queueTabs');
+    box.replaceChildren();
+    for (const f of QUEUE_FILTERS) {
+        const active = f.key === queueState.filter;
+        const b = h('button', 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ' +
+            (active ? 'border-[#1a1f1a] bg-[#1a1f1a] text-white' : 'border-[#c5ccc5] text-[#3a453a] hover:bg-[#f0f2f0]'));
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.dataset.filter = f.key;
+        b.append(h('span', null, f.label));
+        const n = queueCount(f);
+        if (n != null) b.append(h('span', 'rounded-full px-1.5 font-mono text-[0.68rem] ' + (active ? 'bg-white/20' : 'bg-[#eef1ee]'), String(n)));
+        if (f.key === 'processing' && queueState.stale) b.title = `${queueState.stale} with no activity for 30+ minutes`;
+        b.addEventListener('click', () => { queueState.filter = f.key; queueState.page = 1; renderQueueTabs(); loadQueue(); });
+        box.append(b);
+    }
+}
+function cell(text, placeholder, cls) {
+    const td = h('td', cls || null);
+    if (text != null && String(text) !== '') td.textContent = String(text);
+    else td.append(h('span', 'sp-empty-cell', placeholder));
+    return td;
+}
+function queueRow(sp) {
+    const tr = h('tr');
+    tr.dataset.id = sp.id;
+    tr.append(cell(sp.barcode, 'no barcode', 'sp-mgrs'));
+
+    const species = h('td');
+    if (sp.species) species.append(h('span', 'sp-species', sp.species));
+    else species.append(h('span', 'sp-empty-cell', 'not found'));
+    tr.append(species);
+
+    tr.append(cell([sp.collector, sp.field_number].filter(Boolean).join(' '), 'no collector', 'text-[0.78rem]'));
+    tr.append(cell(sp.final_mgrs, 'no MGRS', 'sp-mgrs'));
+    tr.append(cell(sp.elevation_m, 'not set', 'text-[0.78rem]'));
+
+    const st = h('td');
+    st.append(h('span', 'rounded px-1.5 py-0.5 text-xs font-medium ' + (STATUS_BADGE[sp.status] || ''), STATUS_LABELS[sp.status] || sp.status));
+    if (['processing', 'needs_review'].includes(sp.status)) {
+        if (sp.claim_active) {
+            const mine = sp.claimed_by === authSession.user.id;
+            st.append(h('div', 'mt-1 text-[0.68rem] text-[#6b7a6b]', mine ? 'You are working on it' : `Being worked on by ${sp.claimed_by_name || 'someone'}`));
+        } else if (sp.status === 'processing') {
+            st.append(h('div', 'mt-1 text-[0.68rem] text-amber-700', 'No activity for 30+ minutes'));
+        }
+    }
+    if (sp.status_note) {
+        const note = h('div', 'mt-1 max-w-[220px] text-[0.68rem] text-[#8a9a8a]', sp.status_note);
+        note.title = sp.status_note;
+        st.append(note);
+    }
+    tr.append(st);
+
+    const when = h('td', 'text-[0.72rem] text-[#6b7a6b]');
+    when.append(h('div', null, sp.updated_by_name || sp.created_by_name || ''), h('div', null, whenText(sp.updated_at)));
+    tr.append(when);
+
+    const actions = h('div', 'row-actions');
+    const details = h('button', 'row-btn', 'Details');
+    details.type = 'button';
+    details.addEventListener('click', () => openDetails(sp.id));
+    actions.append(details);
+    if (LEAVE_OUT_FROM.includes(sp.status)) {
+        const b = h('button', 'row-btn danger', 'Leave out');
+        b.type = 'button';
+        if (heldByOther(sp)) { b.disabled = true; b.title = `Being worked on by ${sp.claimed_by_name || 'someone else'}`; b.style.opacity = '0.45'; }
+        b.addEventListener('click', () => openLeaveOut({ id: sp.id, version: sp.version, label: leaveOutLabel(sp) }));
+        actions.append(b);
+    } else if (sp.status === 'left_out') {
+        const b = h('button', 'row-btn', 'Restore');
+        b.type = 'button';
+        b.title = 'Move it back to "Needs review"';
+        b.addEventListener('click', () => restoreSpecimen(sp.id, sp.version, b));
+        actions.append(b);
+    }
+    const act = h('td');
+    act.append(actions);
+    tr.append(act);
+    return tr;
+}
+function leaveOutLabel(sp) {
+    return [sp.species, sp.collector && (sp.collector + (sp.field_number ? ' ' + sp.field_number : '')), sp.barcode && ('barcode ' + sp.barcode)]
+        .filter(Boolean).join(' · ') || 'this specimen';
+}
+function renderQueue() {
+    renderQueueTabs();
+    $('queueTotal').textContent = queueState.counts ? Object.values(queueState.counts).reduce((a, b) => a + b, 0) : 0;
+
+    const hint = $('queueHint');
+    if (queueState.filter === 'failed') {
+        hint.textContent = 'To retry a failed photo, add it again in the upload box above and choose "Process again".';
+        hint.classList.remove('hidden');
+    } else { hint.classList.add('hidden'); }
+
+    const body = $('queueBody');
+    body.replaceChildren(...queueState.items.map(queueRow));
+    const has = queueState.items.length > 0;
+    $('queueTable').style.display = has ? 'table' : 'none';
+    const empty = $('queueEmpty');
+    empty.style.display = has ? 'none' : 'block';
+    if (!has) {
+        const f = queueFilter();
+        empty.textContent = (queueState.q || queueState.mine)
+            ? 'No specimens match this search.'
+            : (queueState.filter === 'all' ? 'No specimens have been registered yet.' : `Nothing is in "${f.label}" right now.`);
+    }
+
+    const pager = $('queuePager');
+    const pages = Math.max(1, Math.ceil(queueState.total / QUEUE_PAGE_SIZE));
+    if (queueState.total > QUEUE_PAGE_SIZE) {
+        const from = (queueState.page - 1) * QUEUE_PAGE_SIZE + 1;
+        $('queueRange').textContent = `Showing ${from}-${from + queueState.items.length - 1} of ${queueState.total}`;
+        $('queuePrev').disabled = queueState.page <= 1;
+        $('queueNext').disabled = queueState.page >= pages;
+        show(pager, 'flex');
+    } else { hide(pager, 'flex'); }
+}
+
+// ── Controls ─────────────────────────────────────────────────────────────────
+let queueSearchTimer = null;
+$('queueSearch').addEventListener('input', e => {
+    clearTimeout(queueSearchTimer);
+    queueSearchTimer = setTimeout(() => { queueState.q = e.target.value.trim(); queueState.page = 1; loadQueue(); }, 350);
+});
+$('queueMine').addEventListener('change', e => { queueState.mine = e.target.checked; queueState.page = 1; loadQueue(); });
+$('queueRefresh').addEventListener('click', loadQueue);
+$('queuePrev').addEventListener('click', () => { if (queueState.page > 1) { queueState.page--; loadQueue(); } });
+$('queueNext').addEventListener('click', () => { queueState.page++; loadQueue(); });
+setInterval(() => {                                 // keep the list roughly current while the page is open
+    if (authSession && !document.hidden && !document.querySelector('[data-modal]:not(.hidden)')) loadQueue();
+}, 60000);
+
+// ── Changing a status (shared by the queue and the results panel) ────────────
+// If this page also holds the specimen, wait for its pending save and use its newest version number.
+async function setSpecimenStatus(id, version, status, note) {
+    const rec = allSpecimens.find(r => r.serverId === id);
+    if (rec) {
+        try { await rec._chain; } catch (e) {}
+        version = rec.version;
+    }
+    const body = { version, status };
+    if (note) body.note = note;
+    const sp = (await api(`/api/specimens/${id}/status`, { method: 'POST', body })).specimen;
+    if (rec) {
+        rec.version = sp.version;
+        rec.serverStatus = sp.status;
+        rec.statusNote = sp.status_note;
+        rec.pendingChange = null;                   // an old "mark processed" must not undo this
+        refreshSyncUI();
+    }
+    return sp;
+}
+async function restoreSpecimen(id, version, button) {
+    if (button) button.disabled = true;
+    try {
+        await setSpecimenStatus(id, version, 'needs_review');
+        queueFlash('Restored. It is back in "Needs review".', 'ok');
+    } catch (err) {
+        queueFlash('Could not restore it: ' + err.message, 'error');
+    }
+    loadQueue();
+}
+
+// ── Leave out dialog ─────────────────────────────────────────────────────────
+let leaveOutTarget = null;                          // { id, version, label }
+function leaveOutNoteText() { return $('leaveOutNote').value.trim(); }
+function syncLeaveOutButton() { $('leaveOutSubmit').disabled = leaveOutNoteText() === ''; }
+function openLeaveOut(target) {
+    leaveOutTarget = target;
+    $('leaveOutWhat').textContent = target.label;
+    $('leaveOutNote').value = '';
+    setMessage($('leaveOutMessage'), '');
+    syncLeaveOutButton();
+    openModal('leaveOutModal');
+    $('leaveOutNote').focus();
+}
+(function buildReasonChips() {
+    const box = $('leaveOutReasons');
+    for (const text of LEAVE_OUT_REASONS) {
+        const b = h('button', 'rounded-full border border-[#c5ccc5] px-2.5 py-0.5 text-xs text-[#3a453a] hover:bg-[#f0f2f0]', text);
+        b.type = 'button';
+        b.addEventListener('click', () => { $('leaveOutNote').value = text; syncLeaveOutButton(); $('leaveOutNote').focus(); });
+        box.append(b);
+    }
+})();
+$('leaveOutNote').addEventListener('input', syncLeaveOutButton);
+$('leaveOutForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const note = leaveOutNoteText();
+    if (!note) { setMessage($('leaveOutMessage'), 'Write a short reason first. It is required.', 'error'); $('leaveOutNote').focus(); return; }
+    if (!leaveOutTarget) return;
+    const btn = $('leaveOutSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+        await setSpecimenStatus(leaveOutTarget.id, leaveOutTarget.version, 'left_out', note);
+        closeModal($('leaveOutModal'));
+        queueFlash('Left out. The reason is saved with the specimen.', 'ok');
+        leaveOutTarget = null;
+        loadQueue();
+    } catch (err) {
+        const stale = err.payload && err.payload.code === 'version_conflict';
+        setMessage($('leaveOutMessage'), stale ? err.message + ' The queue has been refreshed. Close this and try again.' : err.message, 'error');
+        if (stale || err.status === 409) loadQueue();
+    } finally {
+        btn.textContent = 'Leave out';
+        syncLeaveOutButton();
+    }
+});
+
+// ── "Leave out" button in the results panel (acts on the specimen shown there) ──
+function currentRecord() { return allSpecimens.find(s => s.id === currentSpecimenId) || null; }
+function updateLeaveOutButton() {
+    const btn = document.getElementById('leaveOutBtn');
+    if (!btn) return;
+    btn.onclick = onPanelLeaveOut;
+    const rec = currentRecord();
+    const st = rec && rec.serverId ? rec.serverStatus : null;
+    if (st === 'left_out') {
+        btn.textContent = 'Restore to review';
+        btn.dataset.mode = 'restore';
+        btn.disabled = false;
+        btn.title = 'Move this specimen back to "Needs review"';
+    } else {
+        btn.textContent = 'Leave out…';
+        btn.dataset.mode = 'leave';
+        btn.disabled = !LEAVE_OUT_FROM.includes(st);
+        btn.title = btn.disabled ? 'Not available: this specimen is not saved yet, or it was already exported' : 'Skip this specimen on purpose (a reason is required)';
+    }
+}
+async function onPanelLeaveOut() {
+    const rec = currentRecord();
+    if (!rec || !rec.serverId) return;
+    if ($('leaveOutBtn').dataset.mode === 'restore') {
+        $('leaveOutBtn').disabled = true;
+        try { await setSpecimenStatus(rec.serverId, rec.version, 'needs_review'); queueFlash('Restored. It is back in "Needs review".', 'ok'); }
+        catch (err) { showElevationError('Could not restore it: ' + err.message); }
+        updateLeaveOutButton();
+        loadQueue();
+        return;
+    }
+    showElevationError('');
+    openLeaveOut({ id: rec.serverId, version: rec.version,
+        label: [rec.species, rec.barcode && ('barcode ' + rec.barcode)].filter(Boolean).join(' · ') || 'this specimen' });
+}
+function wireLeaveOutButton() { updateLeaveOutButton(); }
+
+// A left-out specimen is never exported (the BRAHMS workbook and the photo ZIP skip it).
+function exportableSpecimens() {
+    const list = allSpecimens.filter(r => r.serverStatus !== 'left_out');
+    const skipped = allSpecimens.length - list.length;
+    if (skipped) showUploadNotice(`${skipped} left-out specimen${skipped === 1 ? ' was' : 's were'} not included in the export.`, 'info');
+    return list;
+}
+
+wireLeaveOutButton();
+renderQueueTabs();
+if (authSession) initQueue();                       // signed in before this script ran (otherwise onSignedIn calls initQueue)
 </script>
 
 <script>
