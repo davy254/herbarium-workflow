@@ -29,7 +29,7 @@ LOCKED = ("exported", "in_brahms")           # already sent to BRAHMS: no edits
 CREATE_STATUSES = ("processing", "needs_review", "processed", "failed", "left_out")
 
 # Allowed status moves. "exported" and "in_brahms" are only ever SET by the export
-# and BRAHMS-import endpoints (Step 8), never by these endpoints.
+# and BRAHMS-import endpoints (export_routes.py, Step 8), never by these endpoints.
 TRANSITIONS = {
     "processing":   {"needs_review", "processed", "failed", "left_out"},
     "needs_review": {"processed", "left_out", "processing"},
@@ -39,7 +39,7 @@ TRANSITIONS = {
     "exported":     set(),
     "in_brahms":    set(),
 }
-ADMIN_TRANSITIONS = {"exported": {"processed"}}   # lets an admin re-open a bad export
+ADMIN_TRANSITIONS = {"exported": {"processed"}, "in_brahms": {"processed"}}   # lets an admin re-open a bad export
 
 TEXT_FIELDS = {   # field name -> max length
     "species": 300, "author": 300, "family": 200, "collector": 300,
@@ -208,7 +208,7 @@ def plan_change(row, user, fields, new_status, note_given, note, version, now):
     else:
         updates["claimed_by"] = None
         updates["claimed_at"] = None
-    if cur == "exported" and eff == "processed":
+    if cur in LOCKED and eff == "processed":      # re-opened by an admin: it leaves its export batch
         updates["export_batch_id"] = None
 
     event = (cur, eff, note) if status_changes else None

@@ -775,6 +775,10 @@
         Every specimen anyone on the team has registered. This list is read from the team database, so it is still here after a reload.
         Photos stay on the computer that processed them.
     </div>
+    <div id="queueBatchBanner" class="mb-3 hidden items-center gap-3 rounded-md bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+        <span>Showing only export batch “<strong id="queueBatchName"></strong>”.</span>
+        <button id="queueBatchClear" type="button" class="rounded border border-indigo-300 px-2 py-0.5 text-xs hover:bg-indigo-100">Show everything</button>
+    </div>
     <div id="queueTabs" class="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Filter the team queue"></div>
     <p id="queueHint" class="mb-3 hidden text-xs text-[#6b7a6b]"></p>
     <p id="queueMessage" role="status" class="mb-3 hidden rounded-md px-3 py-2 text-sm"></p>
@@ -814,7 +818,7 @@
         <div class="batch-actions">
             <button class="btn-outline" id="clearAllBtn">Clear all</button>
             <button class="btn-outline" id="exportZipBtn">Download photos (ZIP)</button>
-            <button class="btn-primary" id="exportXlsxBtn">Export BRAHMS Workbook (.xlsx)</button>
+            <button class="btn-primary" id="exportXlsxBtn">Export to BRAHMS…</button>
         </div>
     </div>
     <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
@@ -843,6 +847,40 @@
             </thead>
             <tbody id="specimenTableBody"></tbody>
         </table>
+    </div>
+</div>
+
+<!-- ═══════════════ Step 8: export batches (BRAHMS export + import confirmation) ═══════════════ -->
+<div class="batch-section" id="exportSection">
+    <div class="batch-header">
+        <div class="panel-label" style="margin-bottom:0;">Export to BRAHMS</div>
+        <div class="batch-actions" style="align-items:center;flex-wrap:wrap;">
+            <button class="btn-outline" id="exportRefresh" type="button">Refresh</button>
+            <button class="btn-primary" id="exportOpenBtn" type="button">Export to BRAHMS…</button>
+        </div>
+    </div>
+    <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+        <strong id="exportReady">0</strong> processed specimens are ready. Exporting marks them "Exported" for the whole team, downloads the
+        BRAHMS workbook and keeps the batch below, so the workbook can be downloaded again. After you import the workbook into BRAHMS,
+        use "Confirm in BRAHMS" so the specimens show as "In BRAHMS". Photos are never uploaded: each person zips the photos that are on their own computer.
+    </div>
+    <p id="exportMessage" role="status" class="mb-3 hidden rounded-md px-3 py-2 text-sm"></p>
+    <div>
+        <div class="batch-empty" id="exportEmpty">Loading export batches…</div>
+        <div style="overflow-x:auto;">
+            <table class="specimen-table" id="exportTable" style="display:none;">
+                <thead>
+                    <tr>
+                        <th>Exported</th>
+                        <th>Label</th>
+                        <th>Specimens</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="exportBody"></tbody>
+            </table>
+        </div>
     </div>
 </div>
 
@@ -1284,6 +1322,58 @@ initAuth();
         </div>
     </form>
 </div>
+
+<!-- Step 8: Export to BRAHMS -->
+<div id="exportModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <form id="exportForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
+        <h3 class="text-base font-medium text-[#1a1f1a]">Export to BRAHMS</h3>
+        <p id="exportModalCount" class="text-sm text-[#3a453a]"></p>
+        <div id="exportScopeBox" class="space-y-2 text-sm text-[#3a453a]">
+            <label class="flex items-start gap-2"><input type="radio" name="exportScope" value="all" checked class="mt-1">
+                <span id="exportScopeAllText">All processed specimens</span></label>
+            <label id="exportScopePageRow" class="flex items-start gap-2"><input type="radio" name="exportScope" value="page" class="mt-1">
+                <span id="exportScopePageText"></span></label>
+        </div>
+        <div>
+            <label for="exportLabel" class="mb-1 block text-sm font-medium text-[#3a453a]">Batch label <span class="font-normal text-[#6b7a6b]">(optional)</span></label>
+            <input id="exportLabel" type="text" maxlength="200" placeholder="For example: Week 49, Kitui collections"
+                class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30">
+        </div>
+        <p class="text-xs text-[#6b7a6b]">These specimens will be marked <strong>Exported</strong> and locked for everyone. Only an admin can re-open them. The workbook downloads now and can be downloaded again from the batch list.</p>
+        <p id="exportModalMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Cancel</button>
+            <button id="exportSubmit" type="submit" class="rounded-md bg-[#1a1f1a] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#3a453a] disabled:cursor-not-allowed disabled:bg-[#c5ccc5]">Export and download</button>
+        </div>
+    </form>
+</div>
+
+<!-- Step 8: Confirm the batch was imported into BRAHMS -->
+<div id="confirmBatchModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <form id="confirmBatchForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
+        <h3 class="text-base font-medium text-[#1a1f1a]">Confirm import into BRAHMS</h3>
+        <p id="confirmBatchWhat" class="break-words text-sm text-[#6b7a6b]"></p>
+        <div class="space-y-2 text-sm text-[#3a453a]">
+            <label class="flex items-start gap-2"><input type="radio" name="confirmScope" value="all" checked class="mt-1">
+                <span id="confirmAllText">Everything in this batch</span></label>
+            <label class="flex items-start gap-2"><input type="radio" name="confirmScope" value="some" class="mt-1">
+                <span>Only the barcodes listed below (the rest stay "Exported")</span></label>
+        </div>
+        <div id="confirmSomeBox" class="hidden space-y-2">
+            <textarea id="confirmBarcodes" rows="4" placeholder="Paste barcodes, separated by spaces, commas or new lines"
+                class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 font-mono text-xs outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30"></textarea>
+            <label class="block text-xs text-[#6b7a6b]">Or load them from a .csv or .txt file:
+                <input id="confirmFile" type="file" accept=".csv,.txt,text/csv,text/plain" class="mt-1 block text-xs"></label>
+        </div>
+        <p class="text-xs text-[#6b7a6b]">Do this after the workbook has been imported into BRAHMS. The specimens then show as <strong>In BRAHMS</strong>.</p>
+        <p id="confirmBatchMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Cancel</button>
+            <button id="confirmBatchSubmit" type="submit" class="rounded-md bg-[#1a1f1a] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#3a453a] disabled:cursor-not-allowed disabled:bg-[#c5ccc5]">Confirm import</button>
+        </div>
+    </form>
+</div>
+
 
 
 <script>
@@ -2702,7 +2792,7 @@ function normalizeExtracted(extracted) {
 
     // ── Collection date normalization ────────────────────────────────────────
     // Extract day/month/year as separate values (kept as their own record
-    // fields and workbook columns — see registerSpecimen/exportBRAHMSXLSX)
+    // fields and workbook columns — see registerSpecimen/downloadBrahmsWorkbook)
     // BEFORE reformatting collection_date, since the reformatted DD-MM-YYYY
     // string is derived from the same parse. Note this happens early enough
     // that MGRS.determineScheme() (which just looks for a 4-digit year
@@ -4110,13 +4200,10 @@ async function exportPhotosZip() {
     }
 }
 
-function exportBRAHMSXLSX() {
-    const toExport = exportableSpecimens();       // Step 7: left-out specimens are skipped
-    if (toExport.length === 0) return;
-    if (typeof XLSX === 'undefined') {
-        alert('Excel library failed to load (SheetJS). Check your network connection and try again.');
-        return;
-    }
+// Step 8: builds and downloads the BRAHMS workbook for the given records (see serverToRecord in the
+// Step 8 script, which supplies the rows of an export batch).
+function downloadBrahmsWorkbook(toExport, filename) {
+    if (typeof XLSX === 'undefined') throw new Error('The Excel library (SheetJS) did not load. Check your network connection and reload the page.');
 
     const headers = [
         'Family', 'Genus', 'Species', 'Author', '#Full Name',
@@ -4180,10 +4267,10 @@ function exportBRAHMSXLSX() {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Specimens');
-    XLSX.writeFile(wb, 'herbarium_specimens_brahms.xlsx');
+    XLSX.writeFile(wb, filename);
 }
 
-document.getElementById('exportXlsxBtn').addEventListener('click', exportBRAHMSXLSX);
+document.getElementById('exportXlsxBtn').addEventListener('click', () => openExportDialog());   // Step 8: the workbook now comes from a server export batch
 document.getElementById('exportZipBtn').addEventListener('click', exportPhotosZip);
 document.getElementById('clearAllBtn').addEventListener('click', () => {
     allSpecimens = [];
@@ -4209,7 +4296,7 @@ const QUEUE_FILTERS = [
 ];
 const LEAVE_OUT_FROM = ['processing', 'needs_review', 'processed', 'failed'];   // same moves the server allows
 const LEAVE_OUT_REASONS = ['Label unreadable', 'Duplicate of another sheet', 'Not a herbarium specimen', 'Damaged or incomplete sheet'];
-const queueState = { filter: 'all', page: 1, q: '', mine: false, seq: 0, counts: null, total: 0, items: [], loaded: false };
+const queueState = { filter: 'all', page: 1, q: '', mine: false, batch: null, seq: 0, counts: null, total: 0, items: [], loaded: false };
 
 function queueFilter() { return QUEUE_FILTERS.find(f => f.key === queueState.filter) || QUEUE_FILTERS[0]; }
 function queueCount(f) {
@@ -4237,6 +4324,7 @@ async function loadQueue() {
     if (f.statuses) params.set('status', f.statuses.join(','));
     if (queueState.q) params.set('q', queueState.q);
     if (queueState.mine) params.set('user', 'me');
+    if (queueState.batch) params.set('batch', queueState.batch.id);
     try {
         const [list, sum] = await Promise.all([api('/api/specimens?' + params), api('/api/specimens/summary')]);
         if (seq !== queueState.seq) return;
@@ -4260,7 +4348,10 @@ function refreshQueueSoon() {                       // called after saves; waits
     clearTimeout(queueSoonTimer);
     queueSoonTimer = setTimeout(loadQueue, 700);
 }
-function initQueue() { queueState.page = 1; loadQueue(); }
+function initQueue() {
+    queueState.page = 1; loadQueue();
+    if (typeof loadBatches === 'function') loadBatches();     // Step 8: the export batch list
+}
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
 function renderQueueTabs() {
@@ -4334,6 +4425,12 @@ function queueRow(sp) {
         if (heldByOther(sp)) { b.disabled = true; b.title = `Being worked on by ${sp.claimed_by_name || 'someone else'}`; b.style.opacity = '0.45'; }
         b.addEventListener('click', () => openLeaveOut({ id: sp.id, version: sp.version, label: leaveOutLabel(sp) }));
         actions.append(b);
+    } else if (['exported', 'in_brahms'].includes(sp.status) && authSession.user.role === 'admin') {
+        const b = h('button', 'row-btn', 'Re-open');
+        b.type = 'button';
+        b.title = 'Admin: move it back to "Processed" so it can be edited and exported again';
+        b.addEventListener('click', () => reopenSpecimen(sp, b));
+        actions.append(b);
     } else if (sp.status === 'left_out') {
         const b = h('button', 'row-btn', 'Restore');
         b.type = 'button';
@@ -4352,6 +4449,9 @@ function leaveOutLabel(sp) {
 }
 function renderQueue() {
     renderQueueTabs();
+    if (typeof renderExportReady === 'function') renderExportReady();        // Step 8: "N ready to export"
+    $('queueBatchName').textContent = queueState.batch ? queueState.batch.label : '';
+    if (queueState.batch) show($('queueBatchBanner'), 'flex'); else hide($('queueBatchBanner'), 'flex');
     $('queueTotal').textContent = queueState.counts ? Object.values(queueState.counts).reduce((a, b) => a + b, 0) : 0;
 
     const hint = $('queueHint');
@@ -4368,7 +4468,7 @@ function renderQueue() {
     empty.style.display = has ? 'none' : 'block';
     if (!has) {
         const f = queueFilter();
-        empty.textContent = (queueState.q || queueState.mine)
+        empty.textContent = (queueState.q || queueState.mine || queueState.batch)
             ? 'No specimens match this search.'
             : (queueState.filter === 'all' ? 'No specimens have been registered yet.' : `Nothing is in "${f.label}" right now.`);
     }
@@ -4392,6 +4492,7 @@ $('queueSearch').addEventListener('input', e => {
 });
 $('queueMine').addEventListener('change', e => { queueState.mine = e.target.checked; queueState.page = 1; loadQueue(); });
 $('queueRefresh').addEventListener('click', loadQueue);
+$('queueBatchClear').addEventListener('click', () => { queueState.batch = null; queueState.page = 1; loadQueue(); });
 $('queuePrev').addEventListener('click', () => { if (queueState.page > 1) { queueState.page--; loadQueue(); } });
 $('queueNext').addEventListener('click', () => { queueState.page++; loadQueue(); });
 setInterval(() => {                                 // keep the list roughly current while the page is open
@@ -4417,6 +4518,18 @@ async function setSpecimenStatus(id, version, status, note) {
         refreshSyncUI();
     }
     return sp;
+}
+async function reopenSpecimen(sp, button) {          // admin only (the server enforces it too)
+    if (!confirm(`Re-open ${leaveOutLabel(sp)}?\n\nIt leaves its export batch and goes back to "Processed". If it was already imported into BRAHMS, fix the record there as well.`)) return;
+    button.disabled = true;
+    try {
+        await setSpecimenStatus(sp.id, sp.version, 'processed');
+        queueFlash('Re-opened. It is back in "Processed" and can be exported again.', 'ok');
+    } catch (err) {
+        queueFlash('Could not re-open it: ' + err.message, 'error');
+    }
+    loadQueue();
+    if (typeof loadBatches === 'function') loadBatches();
 }
 async function restoreSpecimen(id, version, button) {
     if (button) button.disabled = true;
@@ -4524,6 +4637,280 @@ function exportableSpecimens() {
 wireLeaveOutButton();
 renderQueueTabs();
 if (authSession) initQueue();                       // signed in before this script ran (otherwise onSignedIn calls initQueue)
+</script>
+
+<script>
+// ═══════════════ Step 8: export batches ═══════════════
+// "Export to BRAHMS" turns the team's PROCESSED specimens into a batch on the server (they become "exported"
+// and locked), and the workbook is built here from the rows the server returns. The batch list lets anyone
+// download the workbook again, zip the photos that are on THIS computer, and confirm the BRAHMS import.
+const exportState = { batches: [], loaded: false };
+let exportFlashTimer = null;
+function exportFlash(text, kind) {
+    setMessage($('exportMessage'), text, kind);
+    clearTimeout(exportFlashTimer);
+    if (text && kind === 'ok') exportFlashTimer = setTimeout(() => setMessage($('exportMessage'), ''), 12000);
+}
+function readyCount() { return queueState.counts ? (queueState.counts.processed || 0) : 0; }
+function fileSafe(text) { return String(text || '').replace(/[^A-Za-z0-9 ._-]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40); }
+function batchFileBase(batch, prefix) {
+    const day = new Date(batch.created_at || Date.now()).toISOString().slice(0, 10);
+    return [prefix, day, fileSafe(batch.label)].filter(Boolean).join('_');
+}
+function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+
+// Server row -> the record shape the workbook builder already understands.
+function serverToRecord(sp) {
+    return {
+        species: sp.species, author: sp.author, family: sp.family, collector: sp.collector, fieldNumber: sp.field_number,
+        date: sp.collected_date, day: sp.day, month: sp.month, year: sp.year,
+        localityRaw: sp.locality_raw, localityUsed: sp.locality_used, geoSource: sp.geo_source,
+        lat: sp.lat, lon: sp.lon, finalMGRS: sp.final_mgrs, elevation: sp.elevation_m,
+        habitat: sp.habitat, habit: sp.habit, imageFilename: sp.image_filename, barcode: sp.barcode,
+        instituteCode: sp.institute_code, method: sp.extraction_method, finalNote: sp.final_note
+    };
+}
+
+// ── Batch list ───────────────────────────────────────────────────────────────
+async function loadBatches() {
+    if (!authSession) return;
+    try {
+        exportState.batches = (await api('/api/exports?limit=20')).items;
+        exportState.loaded = true;
+        renderBatches();
+    } catch (err) {
+        exportFlash('Could not load the export batches: ' + err.message, 'error');
+        if (!exportState.loaded) $('exportEmpty').textContent = 'The export batches could not be loaded. Use Refresh to try again.';
+    }
+}
+function renderExportReady() {
+    const n = readyCount();
+    $('exportReady').textContent = n;
+    const btn = $('exportOpenBtn');
+    btn.disabled = false;                           // the dialog explains "nothing ready"; it also offers this page's specimens
+    btn.title = n ? '' : 'Nothing is processed yet';
+}
+function batchStatus(b) {
+    if (!b.current_count) return ['Empty (all re-opened)', 'bg-gray-200 text-gray-700'];
+    if (b.exported_count && b.in_brahms_count) return ['Partly in BRAHMS', 'bg-amber-100 text-amber-800'];
+    if (b.in_brahms_count) return ['In BRAHMS', STATUS_BADGE.in_brahms];
+    return ['Waiting for BRAHMS', STATUS_BADGE.exported];
+}
+function batchRow(b) {
+    const tr = h('tr');
+    tr.dataset.id = b.id;
+    const when = h('td', 'text-[0.78rem]');
+    when.append(h('div', null, whenText(b.created_at)), h('div', 'text-[0.72rem] text-[#6b7a6b]', b.created_by_name || ''));
+    tr.append(when);
+    tr.append(cell(b.label, 'no label'));
+    const count = h('td', 'text-[0.78rem]');
+    count.append(h('div', null, plural(b.current_count, 'specimen', 'specimens')));
+    const parts = [];
+    if (b.in_brahms_count) parts.push(`${b.in_brahms_count} in BRAHMS`);
+    if (b.exported_count) parts.push(`${b.exported_count} waiting`);
+    if (b.current_count < b.specimen_count) parts.push(`${b.specimen_count - b.current_count} re-opened`);
+    if (parts.length) count.append(h('div', 'text-[0.72rem] text-[#6b7a6b]', parts.join(' · ')));
+    tr.append(count);
+    const [text, cls] = batchStatus(b);
+    const st = h('td');
+    st.append(h('span', 'rounded px-1.5 py-0.5 text-xs font-medium ' + cls, text));
+    tr.append(st);
+
+    const actions = h('div', 'row-actions');
+    const mk = (label, title, fn, extra) => {
+        const btn = h('button', 'row-btn' + (extra ? ' ' + extra : ''), label);
+        btn.type = 'button'; btn.title = title;
+        btn.addEventListener('click', () => fn(btn));
+        actions.append(btn); return btn;
+    };
+    mk('Workbook', 'Download the BRAHMS workbook for this batch again', btn => downloadBatchWorkbook(b, btn));
+    mk('Photos (ZIP)', 'Zip the photos of this batch that are on this computer', btn => downloadBatchPhotos(b, btn));
+    mk('View', 'Show this batch in the team queue', () => viewBatch(b));
+    if (b.exported_count) mk('Confirm in BRAHMS…', 'Mark the specimens as imported into BRAHMS', () => openConfirmBatch(b));
+    const act = h('td'); act.append(actions); tr.append(act);
+    return tr;
+}
+function renderBatches() {
+    renderExportReady();
+    const has = exportState.batches.length > 0;
+    $('exportBody').replaceChildren(...exportState.batches.map(batchRow));
+    $('exportTable').style.display = has ? 'table' : 'none';
+    $('exportEmpty').style.display = has ? 'none' : 'block';
+    if (!has) $('exportEmpty').textContent = 'No export batches yet. Processed specimens are exported together as a batch.';
+}
+$('exportRefresh').addEventListener('click', () => { loadBatches(); loadQueue(); });
+$('exportOpenBtn').addEventListener('click', () => openExportDialog());
+
+// ── Re-download a batch's workbook / zip this computer's photos ──────────────
+async function downloadBatchWorkbook(b, btn) {
+    btn.disabled = true;
+    try {
+        const data = await api(`/api/exports/${b.id}`);
+        if (!data.specimens.length) { exportFlash('Every specimen in this batch has been re-opened, so there is nothing to put in a workbook.', 'error'); return; }
+        downloadBrahmsWorkbook(data.specimens.map(serverToRecord), batchFileBase(b, 'herbarium_brahms') + '.xlsx');
+        exportFlash(`Downloaded the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')}.`, 'ok');
+    } catch (err) { exportFlash('Could not build the workbook: ' + err.message, 'error'); }
+    finally { btn.disabled = false; }
+}
+async function downloadBatchPhotos(b, btn) {
+    if (typeof JSZip === 'undefined') { exportFlash('The ZIP library did not load (JSZip). Check your connection and reload the page.', 'error'); return; }
+    btn.disabled = true;
+    try {
+        const data = await api(`/api/exports/${b.id}`);
+        const local = new Map(allSpecimens.filter(r => r.serverId && r.thumb).map(r => [r.serverId, r]));
+        const have = data.specimens.filter(s => local.has(s.id));
+        if (!have.length) {
+            exportFlash('None of this batch\'s photos are on this computer. Photos stay on the computer that processed them, so ask the person who processed them to use this button.', 'error');
+            return;
+        }
+        const zip = new JSZip();
+        have.forEach(s => zip.file(s.image_filename, dataUrlToBlob(local.get(s.id).thumb)));   // named exactly as in the workbook
+        const blob = await zip.generateAsync({ type: 'blob' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = batchFileBase(b, 'herbarium_photos') + '.zip';
+        a.click();
+        const missing = data.specimens.length - have.length;
+        exportFlash(`Zipped ${have.length} of ${plural(data.specimens.length, 'photo', 'photos')}.` +
+            (missing ? ` The other ${missing} are on the computers that processed them.` : ''), 'ok');
+    } catch (err) { exportFlash('Could not build the photo ZIP: ' + err.message, 'error'); }
+    finally { btn.disabled = false; }
+}
+
+// ── Show one batch in the team queue ─────────────────────────────────────────
+function viewBatch(b) {
+    queueState.batch = { id: b.id, label: b.label || 'unlabelled' };
+    queueState.filter = 'all'; queueState.page = 1;
+    $('queueSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    loadQueue();
+}
+
+// ── Export dialog ────────────────────────────────────────────────────────────
+function pageProcessedIds() {
+    return allSpecimens.filter(r => r.serverId && r.serverStatus === 'processed').map(r => r.serverId);
+}
+async function openExportDialog() {
+    const msg = $('exportModalMessage');
+    setMessage(msg, '');
+    $('exportLabel').value = '';
+    $('exportSubmit').disabled = true;              // until we know what is ready
+    openModal('exportModal');
+    $('exportModalCount').textContent = 'Checking what is ready…';
+    try { queueState.counts = (await api('/api/specimens/summary')).counts; renderExportReady(); } catch (e) { /* use the last known count */ }
+    const n = readyCount(), m = pageProcessedIds().length;
+    $('exportModalCount').textContent = n ? `${plural(n, 'specimen is', 'specimens are')} processed and ready.` : 'Nothing is processed yet.';
+    $('exportScopeAllText').textContent = `All ${n} processed ${n === 1 ? 'specimen' : 'specimens'} in the team database`;
+    $('exportScopePageText').textContent = `Only the ${m} processed ${m === 1 ? 'specimen' : 'specimens'} from this page (this session)`;
+    if (m) show($('exportScopePageRow'), 'flex'); else hide($('exportScopePageRow'), 'flex');
+    document.querySelector(`input[name="exportScope"][value="${n > 0 ? 'all' : 'page'}"]`).checked = true;
+    $('exportSubmit').disabled = n === 0 && m === 0;
+    if (n === 0 && m === 0) setMessage(msg, 'Specimens become ready when they reach "Processed" in the team queue.', 'error');
+}
+$('exportForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = $('exportModalMessage'), btn = $('exportSubmit');
+    if (typeof XLSX === 'undefined') {
+        setMessage(msg, 'The Excel library (SheetJS) did not load, so the workbook cannot be built. Nothing was exported. Check your connection, reload the page and try again.', 'error');
+        return;
+    }
+    btn.disabled = true; btn.textContent = 'Exporting…';
+    try {
+        // Make sure what the server holds is what this page shows.
+        for (const r of allSpecimens) { try { await r._chain; } catch (err) {} }
+        const unsaved = allSpecimens.filter(r => r.serverId && r.serverStatus === 'processed' && (r.sync === 'error' || r.sync === 'conflict'));
+        if (unsaved.length) {
+            setMessage(msg, `${plural(unsaved.length, 'specimen on this page has', 'specimens on this page have')} changes that could not be saved yet. Fix the save problem first (see the sync message above), so the workbook has your latest edits.`, 'error');
+            return;
+        }
+        const label = $('exportLabel').value.trim();
+        const body = {};
+        if (label) body.label = label;
+        if (document.querySelector('input[name="exportScope"]:checked').value === 'page') body.specimen_ids = pageProcessedIds();
+        const res = await api('/api/exports', { method: 'POST', body });
+
+        for (const sp of res.specimens) {           // keep this page's own records in step with the database
+            const rec = allSpecimens.find(r => r.serverId === sp.id);
+            if (rec) { rec.serverStatus = 'exported'; rec.version = sp.version; rec.pendingChange = null; }
+        }
+        refreshSyncUI();
+        closeModal($('exportModal'));
+        let text = `Exported ${plural(res.specimens.length, 'specimen', 'specimens')} as a batch`;
+        const skippedText = res.skipped.length
+            ? ` ${plural(res.skipped.length, 'specimen was', 'specimens were')} skipped because ${res.skipped.length === 1 ? 'it is' : 'they are'} not Processed.` : '';
+        try {
+            downloadBrahmsWorkbook(res.specimens.map(serverToRecord), batchFileBase(res.batch, 'herbarium_brahms') + '.xlsx');
+            exportFlash(text + '. The workbook was downloaded.' + skippedText + ' Use "Photos (ZIP)" on the batch below to zip the photos on this computer.', 'ok');
+        } catch (err) {
+            exportFlash(text + `, but the workbook could not be built (${err.message}). Use "Workbook" on the batch below to try again.` + skippedText, 'error');
+        }
+        loadQueue(); loadBatches();
+    } catch (err) {
+        setMessage(msg, err.payload && err.payload.code === 'nothing_to_export'
+            ? 'There is nothing to export. The specimens are not "Processed" any more (someone may have exported them already).' : err.message, 'error');
+        if (err.status === 409) { loadQueue(); loadBatches(); }
+    } finally {
+        btn.textContent = 'Export and download';
+        btn.disabled = false;
+    }
+});
+
+// ── Confirm the BRAHMS import ────────────────────────────────────────────────
+let confirmTarget = null;
+function confirmScope() { return document.querySelector('input[name="confirmScope"]:checked').value; }
+function openConfirmBatch(b) {
+    confirmTarget = b;
+    $('confirmBatchWhat').textContent = (b.label ? `“${b.label}” · ` : '') + whenText(b.created_at);
+    $('confirmAllText').textContent = `Everything still waiting in this batch (${b.exported_count})`;
+    document.querySelector('input[name="confirmScope"][value="all"]').checked = true;
+    $('confirmBarcodes').value = '';
+    $('confirmFile').value = '';
+    $('confirmSomeBox').classList.add('hidden');
+    setMessage($('confirmBatchMessage'), '');
+    openModal('confirmBatchModal');
+}
+document.querySelectorAll('input[name="confirmScope"]').forEach(r => r.addEventListener('change', () => {
+    $('confirmSomeBox').classList.toggle('hidden', confirmScope() !== 'some');
+}));
+$('confirmFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+        $('confirmBarcodes').value = (($('confirmBarcodes').value ? $('confirmBarcodes').value + '\n' : '') + await f.text()).slice(0, 200000);
+    } catch (err) { setMessage($('confirmBatchMessage'), 'Could not read that file.', 'error'); }
+});
+$('confirmBatchForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!confirmTarget) return;
+    const msg = $('confirmBatchMessage'), btn = $('confirmBatchSubmit');
+    const body = {};
+    if (confirmScope() === 'some') {
+        const codes = $('confirmBarcodes').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+        if (!codes.length) { setMessage(msg, 'Paste at least one barcode, or choose "Everything in this batch".', 'error'); return; }
+        body.barcodes = codes;
+    }
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+        const res = await api(`/api/exports/${confirmTarget.id}/confirm`, { method: 'POST', body });
+        closeModal($('confirmBatchModal'));
+        let text = `Confirmed ${plural(res.confirmed, 'specimen', 'specimens')} as In BRAHMS.`;
+        if (res.still_exported) text += ` ${res.still_exported} still waiting.`;
+        if (res.unknown_barcodes.length) text += ` Ignored ${plural(res.unknown_barcodes.length, 'barcode', 'barcodes')} that ${res.unknown_barcodes.length === 1 ? 'is' : 'are'} not in this batch: ${res.unknown_barcodes.slice(0, 8).join(', ')}${res.unknown_barcodes.length > 8 ? ', …' : ''}.`;
+        exportFlash(text, 'ok');
+        try {                                       // keep this page's own records in step with the database
+            const fresh = await api(`/api/exports/${confirmTarget.id}`);
+            for (const sp of fresh.specimens) {
+                const rec = allSpecimens.find(r => r.serverId === sp.id);
+                if (rec) { rec.serverStatus = sp.status; rec.version = sp.version; }
+            }
+            refreshSyncUI();
+        } catch (err) { /* the queue reload below shows the truth anyway */ }
+        loadQueue(); loadBatches();
+    } catch (err) { setMessage(msg, err.message, 'error'); }
+    finally { btn.textContent = 'Confirm import'; btn.disabled = false; }
+});
+
+renderExportReady();
+if (authSession) loadBatches();                    // (otherwise initQueue loads them after sign-in)
 </script>
 
 <script>
