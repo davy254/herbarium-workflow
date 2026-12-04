@@ -4197,7 +4197,7 @@ wireSaveCorrectionsButton(); // binds the button as it exists in the initial sta
 // The team queue is read straight from the database (GET /api/specimens and /summary), so it survives a
 // reload. It is separate from the "Processed specimens" table above, which only holds what THIS page
 // processed (it needs the photos, and photos are never uploaded to the server).
-const QUEUE_PAGE_SIZE = 25;
+const QUEUE_PAGE_SIZE = 10;
 const QUEUE_FILTERS = [
     { key: 'all',          label: 'All',          statuses: null },
     { key: 'needs_review', label: 'Needs review', statuses: ['needs_review'] },
