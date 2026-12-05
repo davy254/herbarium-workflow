@@ -1,6 +1,6 @@
 # Herbarium MGRS Validator
 
-A single-file, browser-based tool for digitizing herbarium specimen labels. It reads a photo of a specimen sheet, extracts the taxonomic and collection data, validates or derives its MGRS grid reference, geocodes localities that don't already have coordinates, assigns a unique barcode, and exports the whole batch as a BRAHMS-ready workbook plus a matching ZIP of photos.
+A team tool for digitizing herbarium specimen labels. A single-file browser front end (`index.html`) reads a photo of a specimen sheet, extracts the taxonomic and collection data, validates or derives its MGRS grid reference, geocodes localities that don't already have coordinates and assigns a unique barcode. A small Flask backend with a PostgreSQL database keeps every specimen, shared by the whole team behind a sign-in. Admins export processed specimens to BRAHMS as time-stamped workbooks and confirm the import.
 
 Built for digitizing Kenyan herbarium collections (originally for DRSRS), but the extraction prompts, geocoding bounds, and known-landmark anchors are the only Kenya-specific pieces — everything else generalizes to other regions with modest edits.
 
@@ -16,32 +16,76 @@ Built for digitizing Kenyan herbarium collections (originally for DRSRS), but th
 - **Unique barcode generation** — assigns each processed specimen a unique, randomly-generated barcode (a UUID, compacted to 20 hex characters to fit BRAHMS's field limit) and a matching photo filename, so the barcode, photo, and workbook row all line up for BRAHMS's image importer.
 - **Institute code** — tags every specimen with a configurable institute code (defaults to `DRSRS`), written to its own column in the export.
 - **Batch processing** — drag/drop or select multiple images; they queue and process one at a time, with every result kept in a running table.
-- **BRAHMS export** — exports the full batch as an `.xlsx` workbook matching BRAHMS's standard field set (taxonomic, collection-event, geographic, and voucher columns), and a ZIP of photos named to match.
+- **Sign-in and roles** — every user signs in with an email and password. Roles are `member` (digitizes specimens) and `admin` (also manages users and exports to BRAHMS).
+- **Saved specimens (team queue)** — each processed specimen is saved to the database, so it survives a page reload and is visible to the team. Photos are never uploaded; they stay on the computer that processed them.
+- **Status workflow** — every specimen is `processing`, `needs_review`, `processed`, `exported`, `in_brahms`, `left_out` or `failed`. The queue has a tab and a live count for each, a search box, a "mine" filter, and shows 10 rows per page.
+- **Safe teamwork** — a specimen being worked on is claimed by one person for 30 minutes, and edits use version numbers, so two people cannot silently overwrite each other. Duplicate photos are detected by their hash.
+- **Leave out** — a specimen that should not go to BRAHMS can be left out. A note is required, and it can be restored later. Every status change is kept in an audit trail.
+- **Export batches (admins only)** — "Export to BRAHMS" takes the processed specimens (all of them, or only the ones from the current page), marks them `exported` for the whole team in one step and builds the BRAHMS `.xlsx` workbook. Each export is kept as a batch, so its workbook can be downloaded again at any time.
+- **Confirm in BRAHMS (admins only)** — after the workbook is imported into BRAHMS, confirm the whole batch, or paste or load a list of barcodes, to move specimens to `in_brahms`. Exported and in-BRAHMS specimens are locked; only an admin can re-open them back to `processed`.
+- **Time-stamped files and progress bars** — workbook names carry the date and time, so a file is never overwritten. Exports, workbook downloads and photo ZIPs show a progress bar.
+- **Save to a folder** — in Chrome, Edge and Opera the export dialog asks which folder to save the workbook (and, optionally, the batch photos in a `photos` subfolder) into. Other browsers download normally.
 
 ## Quick start
 
-This is a single static HTML file with no build step. To run it:
+The front end is a single static HTML file with no build step. The backend must be running first (see below).
 
-1. Download `index.html`.
-2. Open it directly in a modern desktop browser (Chrome, Edge, or Firefox), **or** serve it locally:
+1. Set up the backend and create the first admin account (see **Backend setup**).
+2. Serve `index.html` locally, **or** host it anywhere static:
    ```bash
    python3 -m http.server 8000
    # then open http://localhost:8000/index.html
    ```
-3. Click **Test connection** to confirm the backend (see below) is reachable.
-4. Drop in one or more specimen photos and let them process.
+3. Sign in. Admins can add team members from the **Team** button.
+4. Click **Test connection** to confirm the backend is reachable.
+5. Drop in one or more specimen photos and let them process. Finished specimens appear in **Processed specimens** and in the **Team queue**.
 
-> Opening the file with `file://` works for most features, but some browsers restrict certain APIs (e.g. clipboard, some fetches) under `file://`. Serving it over `http://localhost` avoids any of that friction.
+> Opening the file with `file://` works for most features, but serving it over `http://localhost` avoids browser restrictions. Folder saving needs `http://localhost` or HTTPS.
 
-## Backend requirement
+## How it is organized on the page
 
-This tool does **not** call an LLM API directly from the browser (that would expose an API key client-side). Instead it calls a small proxy backend at:
+1. **Processed specimens** — this session's results, with the photos on this computer.
+2. **Team queue** — everything saved in the database, with status tabs, filters, paging, Leave out, and Re-open for admins.
+3. **Export batches** — admins only. Lists every export with its workbook file name, status and actions: Workbook, Photos (ZIP), View, Confirm in BRAHMS.
 
-```
-https://mgrs-validator-backend.onrender.com/api/chat
-```
+Empty result fields show greyed placeholder text instead of dashes, and empty fields are highlighted green so missing data is easy to spot.
 
-which forwards requests to the vision/text models and returns an OpenAI-style `choices[0].message.content` response. You'll need your own equivalent backend — a minimal server that accepts `{ model, messages, temperature }` and proxies it to your LLM provider of choice. Point `BACKEND_URL` (near the top of the `<script>` block) at your own deployment.
+## Backend setup
+
+The browser never calls an LLM provider directly (that would expose an API key). It calls the backend, which also holds the sign-in, the database and the export logic. Files in the repository:
+
+| File | Purpose |
+|---|---|
+| `backend.py` | Flask app: `/api/chat` (LLM proxy, sign-in required by default), `/api/health`, registers the blueprints below |
+| `auth.py`, `auth_routes.py` | Password hashing, JWT sign-in, `login_required` / `admin_required`, user management (`/api/admin/users`) |
+| `specimens_routes.py` | Saving, editing, claiming, status changes, the queue and its summary counts, audit trail |
+| `export_routes.py` | Export batches and BRAHMS import confirmation (admin only) |
+| `db.py`, `migrate.py`, `migrations/` | PostgreSQL connection pool and the schema |
+| `create_admin.py` | Creates the first admin (or resets an admin's password) |
+| `scripts/` | Smoke tests to run against a real server and database |
+
+Setup:
+
+1. Create a PostgreSQL database (for example on [Neon](https://neon.tech)).
+2. Set environment variables (Render dashboard, or a local `.env` file):
+
+   | Variable | Purpose |
+   |---|---|
+   | `DATABASE_URL` | PostgreSQL connection string |
+   | `JWT_SECRET` | Random secret, at least 32 characters, used to sign logins |
+   | `MULE_API_KEY` | Key for the LLM provider |
+   | `CORS_ORIGINS` | Optional: comma-separated list of allowed front-end origins |
+   | `REQUIRE_LOGIN_FOR_CHAT` | Optional: set to `false` to allow `/api/chat` without sign-in (default `true`) |
+
+3. Install and prepare:
+   ```bash
+   pip install -r requirements.txt
+   python migrate.py          # creates or updates the tables
+   python create_admin.py     # first admin account
+   python backend.py          # or deploy with gunicorn
+   ```
+4. Point `BACKEND_URL` (near the top of the `<script>` block in `index.html`) at your deployment.
+5. Optional: run `python scripts/smoke_test_step8.py [backend-url]` as an admin. It exercises the export API on the real database and cleans up after itself, apart from one empty batch labelled "SMOKE TEST (safe to ignore)".
 
 Model IDs used by default (also configurable at the top of the script):
 
@@ -50,7 +94,28 @@ Model IDs used by default (also configurable at the top of the script):
 | `VISION_MODEL` | `qwen3-vl-plus` | Reads the label photo directly |
 | `TEXT_MODEL` | `qwen-plus` | OCR-fallback extraction, locality spelling suggestions |
 
-Because the backend is often on a free-tier host (e.g. Render's free plan), the first request after idling can take 20–30 seconds to wake up — the connection test surfaces this rather than failing silently.
+Because the backend is often on a free-tier host (e.g. Render's free plan), the first request after idling can take 20–30 seconds to wake up. The connection test surfaces this rather than failing silently.
+
+## Who can do what
+
+| Action | Member | Admin |
+|---|---|---|
+| Process and edit specimens, claim, Leave out and restore | Yes | Yes |
+| See the team queue | Yes | Yes |
+| Re-open `exported` / `in_brahms` specimens | No | Yes |
+| Manage users | No | Yes |
+| See export batches, export to BRAHMS, re-download workbooks, confirm imports | No | Yes |
+
+The server enforces this: the export endpoints return 403 for members, and the buttons are hidden for them.
+
+## Exporting to BRAHMS (admins)
+
+1. Make sure the specimens you want are `processed` (review or leave out the rest in the Team queue).
+2. Click **Export to BRAHMS…**. Choose all processed specimens or only this page's, add an optional label (for example "Week 49"), and, in Chrome, Edge or Opera, keep **Save into a folder I choose** ticked to pick a folder. Closing the folder picker cancels the export.
+3. The specimens become `exported` and locked, and the workbook is saved as `herbarium_brahms_YYYY-MM-DD_HH-MM-SS_label.xlsx`. The batch table shows this file name.
+4. Import the workbook into BRAHMS, then click **Confirm in BRAHMS…** on the batch.
+5. A later **Workbook** download of the same batch is saved as a new file (`…_re-downloaded_<date>_<time>.xlsx`). If a file with the same name already exists in the chosen folder, a number is added instead of replacing it.
+6. **Photos (ZIP)** zips the batch's photos that are on this computer, named to match the workbook. Photos from other computers have to be zipped there. The browser does not remember the chosen folder after a reload.
 
 ## Configuration
 
@@ -64,7 +129,7 @@ All of the following are editable directly in the running app (no code changes n
 
 Code-level configuration (top of the `<script>` block, or the `GEONAMES_USER` constant):
 
-- `BACKEND_URL`, `VISION_MODEL`, `TEXT_MODEL` — see above.
+- `BACKEND_URL`, `VISION_MODEL`, `TEXT_MODEL` — see above. The institute code and AL → AA cutoff are saved per specimen, as described above.
 - `GEONAMES_USER` — your [GeoNames](https://www.geonames.org/login) account username (free registration; needed for the GeoNames geocoding tier). Nominatim (OpenStreetMap) is used as a fallback and needs no key.
 - `KENYA_BOUNDS`, `KENYA_COUNTIES`, `KNOWN_ANCHORS` — adjust or replace these if you're digitizing a different country's collections. `KNOWN_ANCHORS` in particular is what gives the geocoder a sanity-check radius around well-known landmarks; add your own region's equivalents.
 
@@ -89,11 +154,11 @@ The exported `.xlsx` follows BRAHMS's standard field structure:
 - **Voucher:** Barcode (generated by this tool), Institute Code (from the status bar's Institute code field), Accession Number / Herbarium Code / Type Status / Duplicates *(blank — assigned at accessioning)*
 - **Provenance:** Extraction Method, Notes
 
-Rename headers in `exportBRAHMSXLSX()` if your BRAHMS import template differs — row content is unaffected either way.
+Rename headers in `downloadBrahmsWorkbook()` if your BRAHMS import template differs — row content is unaffected either way. The workbook is built in the browser from the batch's rows on the server, so it can be rebuilt at any time.
 
 ## Tech stack
 
-Pure client-side HTML/CSS/JS — no framework, no build step, no server component beyond the LLM proxy.
+A framework-free HTML/CSS/JS front end (no build step) plus a Flask backend with PostgreSQL.
 
 - [Tailwind CSS](https://tailwindcss.com/) (CDN) — base styling utility classes
 - [Tesseract.js](https://github.com/naptha/tesseract.js) — in-browser OCR fallback
@@ -101,20 +166,24 @@ Pure client-side HTML/CSS/JS — no framework, no build step, no server componen
 - [SheetJS (xlsx)](https://github.com/SheetJS/sheetjs) — building the `.xlsx` workbook
 - [mgrs](https://github.com/proj4js/mgrs) — MGRS ↔ lat/lon conversion
 - [GeoNames](https://www.geonames.org/) and [Nominatim](https://nominatim.org/) — geocoding
-- A small self-hosted backend proxying to an LLM provider (vision + text)
+- [Flask](https://flask.palletsprojects.com/), [psycopg](https://www.psycopg.org/) and [PyJWT](https://pyjwt.readthedocs.io/) — API, database access and sign-in
+- [PostgreSQL](https://www.postgresql.org/) (for example on Neon) — specimens, users, export batches and the audit trail
+- A backend route that proxies to an LLM provider (vision + text)
 
 ## Known limitations
 
 - Geocoding and the known-landmark anchors are scoped to Kenya (`KENYA_BOUNDS`, `KENYA_COUNTIES`, `KNOWN_ANCHORS`) — using this for another country's collections requires updating those constants.
 - Handwritten labels remain the hardest case for both the vision model and Tesseract; always spot-check extracted fields, especially the MGRS reading, against the source image.
 - Family is not extracted (not reliably present on most labels) and is left blank in the export for manual entry.
-- Barcodes are generated fresh in-browser with no persistence or synchronization across machines — each is independently random rather than sequential, so multiple people digitizing concurrently (even on different machines) won't collide, but there's also no way to tell at a glance which batch or session a barcode came from. If you need that, consider adding a short session/batch tag to the Notes column at export time.
-- No authentication or access control — this is a single-user local tool, not a multi-user web service.
+- Photos are not stored on the server. Each photo stays in the browser that processed it, so after a reload or on another computer the specimen record is there but its photo is not, and **Photos (ZIP)** only includes photos that are on the computer you are using.
+- Barcodes are random (not sequential), so there is no way to tell at a glance which batch or session a barcode came from. The export batch records that link instead.
+- Folder saving uses the browser's File System Access API (Chrome, Edge, Opera). Firefox and Safari download to the default folder, and the chosen folder is not remembered after a reload.
+- The export SQL has been tested against a stand-in database in development. Run `scripts/smoke_test_step8.py` against your real database before relying on it.
 
 ## Roadmap ideas
 
 - Export barcodes as printable labels (e.g. Code128/QR) alongside the workbook.
-- Optional server-side persistence so a batch can be resumed across devices.
+- Optional photo storage on the server so photos are available on every device.
 - Region-agnostic geocoding config (swap country bounds/anchors via a settings panel instead of code edits).
 
 
