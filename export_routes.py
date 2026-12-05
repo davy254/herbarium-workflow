@@ -9,8 +9,7 @@ workbook. The workbook is not stored: GET /api/exports/<id> returns the same row
 can be downloaded again at any time. Photos are never on the server; each person zips the photos
 that are on their own computer.
 
-Who may do what: creating a batch and confirming the BRAHMS import are ADMIN ONLY. Listing and reading
-batches is open to every signed-in user (members need it to zip their own photos for a batch).
+Who may do what: every export route is ADMIN ONLY (create, list, read, confirm). Members never see export batches.
 
 Like specimens_routes.py, the file has two layers: pure rules first (easy to test), SQL after.
 """
@@ -18,7 +17,7 @@ import uuid
 
 from flask import Blueprint, g, jsonify, request
 
-from auth import admin_required, login_required
+from auth import admin_required
 from db import get_conn
 from specimens_routes import ApiError, _json_body, _now, clean_text, serialize
 
@@ -164,9 +163,9 @@ def create_export():
 
 
 @bp.get("/api/exports")
-@login_required
+@admin_required
 def list_exports():
-    """Newest batches first, with live counts of how many are still 'exported' and how many are 'in_brahms'."""
+    """ADMIN ONLY. Newest batches first, with live counts of how many are still 'exported' and how many are 'in_brahms'."""
     try:
         limit = min(100, max(1, int(request.args.get("limit", 20))))
     except ValueError:
@@ -187,10 +186,9 @@ def list_exports():
 
 
 @bp.get("/api/exports/<uuid:batch_id>")
-@login_required
+@admin_required
 def get_export(batch_id):
-    """One batch with its specimens: everything needed to build the workbook again.
-    Any signed-in user may read it: members need it to zip the photos on their own computer."""
+    """ADMIN ONLY. One batch with its specimens: everything needed to build the workbook again."""
     with get_conn() as conn:
         batch = conn.execute(_BATCH_SELECT + " WHERE b.id = %s::uuid", (str(batch_id),)).fetchone()
         if not batch:

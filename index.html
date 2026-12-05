@@ -859,10 +859,6 @@
             <button class="btn-primary" id="exportOpenBtn" type="button">Export to BRAHMS…</button>
         </div>
     </div>
-    <div id="exportMemberNote" class="hidden" style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
-        Only an admin can export to BRAHMS and confirm the import. You can still see each batch below, zip the photos of a batch that are
-        on this computer ("Photos (ZIP)") and show a batch in the team queue ("View").
-    </div>
     <div id="exportAdminNote" style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
         <strong id="exportReady">0</strong> processed specimens are ready. Exporting marks them "Exported" for the whole team, downloads the
         BRAHMS workbook and keeps the batch below, so the workbook can be downloaded again. After you import the workbook into BRAHMS,
@@ -877,6 +873,7 @@
                     <tr>
                         <th>Exported</th>
                         <th>Label</th>
+                        <th>Excel file</th>
                         <th>Specimens</th>
                         <th>Status</th>
                         <th></th>
@@ -1330,6 +1327,13 @@ initAuth();
 </div>
 
 <!-- Step 8: Export to BRAHMS -->
+<!-- Progress of exports and downloads -->
+<div id="dlProgress" class="fixed bottom-4 right-4 z-[950] hidden w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-[#c5ccc5] bg-white p-4 shadow-2xl" role="status" aria-live="polite">
+    <div id="dlProgressLabel" class="mb-2 break-words text-sm text-[#1a1f1a]"></div>
+    <div class="h-2 w-full overflow-hidden rounded bg-[#e0e5e0]"><div id="dlProgressBar" class="h-2 rounded bg-[#3d9e5e]" style="width:0%;transition:width .2s"></div></div>
+    <div id="dlProgressPct" class="mt-1 text-right text-xs text-[#6b7a6b]">0%</div>
+</div>
+
 <div id="exportModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
     <form id="exportForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
         <h3 class="text-base font-medium text-[#1a1f1a]">Export to BRAHMS</h3>
@@ -4183,7 +4187,9 @@ async function exportPhotosZip() {
         const zip = new JSZip();
         const usedNames = new Set();
 
-        toExport.forEach(r => {
+        progressStart('Adding photos…');
+        let added = 0;
+        for (const r of toExport) {
             let filename = r.imageFilename || `specimen_${r.id}.${extensionFromDataUrl(r.thumb)}`;
             // Guard against two specimens ending up with the same filename
             // (e.g. identical species + field number edited by hand) —
@@ -4200,14 +4206,18 @@ async function exportPhotosZip() {
             }
             usedNames.add(filename.toLowerCase());
             zip.file(filename, dataUrlToBlob(r.thumb));
-        });
+            added++;
+            if (added % 5 === 0) { progressSet(0.3 * added / toExport.length, `Adding photos… ${added} of ${toExport.length}`); await tick(); }
+        }
 
-        const blob = await zip.generateAsync({ type: 'blob' });
+        const blob = await zip.generateAsync({ type: 'blob' }, meta => progressSet(0.3 + 0.7 * meta.percent / 100, `Compressing… ${Math.round(meta.percent)}%`));
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = 'herbarium_specimen_photos.zip';
+        a.download = `herbarium_specimen_photos_${stamp(new Date())}.zip`;
         a.click();
+        progressDone('Photo ZIP ready');
     } catch (e) {
+        progressFail();
         console.error('Photo ZIP export failed:', e);
         alert('Could not build the photo ZIP: ' + e.message);
     } finally {
@@ -4285,15 +4295,26 @@ async function downloadBrahmsWorkbook(toExport, filename, dirHandle) {
     XLSX.utils.book_append_sheet(wb, ws, 'Specimens');
     if (dirHandle) {                                   // a folder the person chose: write the file straight into it
         const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        filename = await uniqueFileName(dirHandle, filename);
         await writeFileToFolder(dirHandle, filename, new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     } else {
-        XLSX.writeFile(wb, filename);                  // normal browser download
+        XLSX.writeFile(wb, filename);                  // normal browser download (the browser numbers duplicates itself)
     }
+    return filename;
 }
 
 // ── Saving into a chosen folder (File System Access API: Chrome, Edge, Opera; not Firefox or Safari) ──
 const canPickFolder = typeof window.showDirectoryPicker === 'function';
 let exportFolder = null;                               // the folder chosen in this session (browsers do not allow remembering it silently)
+async function uniqueFileName(dir, name) {            // never replace a file that is already in the folder
+    const dot = name.lastIndexOf('.'), base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    let candidate = name;
+    for (let n = 2; n < 200; n++) {
+        try { await dir.getFileHandle(candidate); } catch (err) { return candidate; }   // not found: the name is free
+        candidate = `${base}_${n}${ext}`;
+    }
+    return candidate;
+}
 async function writeFileToFolder(dir, name, blob) {
     const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
@@ -4705,10 +4726,37 @@ function exportFlash(text, kind) {
 }
 function readyCount() { return queueState.counts ? (queueState.counts.processed || 0) : 0; }
 function fileSafe(text) { return String(text || '').replace(/[^A-Za-z0-9 ._-]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40); }
-function batchFileBase(batch, prefix) {
-    const day = new Date(batch.created_at || Date.now()).toISOString().slice(0, 10);
-    return [prefix, day, fileSafe(batch.label)].filter(Boolean).join('_');
+function stamp(d) {                                  // local date and time: 2026-12-05_19-34-12 (sorts in order, valid in file names)
+    const p = n => String(n).padStart(2, '0');
+    d = d instanceof Date && !isNaN(d) ? d : new Date();
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
 }
+function batchFileBase(batch, prefix) {              // prefix + the batch's date AND time + label
+    return [prefix, stamp(new Date(batch.created_at || Date.now())), fileSafe(batch.label)].filter(Boolean).join('_');
+}
+// Re-downloads get the time of the download too, so they never replace an earlier file.
+function redownloadName(batch) { return batchFileBase(batch, 'herbarium_brahms') + '_re-downloaded_' + stamp(new Date()) + '.xlsx'; }
+
+// ── Progress bar for exports and downloads ──
+let progressTimer = null;
+const tick = () => new Promise(r => setTimeout(r, 0));   // lets the browser repaint between steps
+function progressSet(fraction, label) {
+    const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+    $('dlProgressBar').style.width = pct + '%';
+    $('dlProgressPct').textContent = pct + '%';
+    if (label) $('dlProgressLabel').textContent = label;
+}
+function progressStart(label) {
+    clearTimeout(progressTimer);
+    $('dlProgress').classList.remove('hidden');
+    progressSet(0, label);
+}
+function progressDone(label) {
+    progressSet(1, label);
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(progressFail, 1800);
+}
+function progressFail() { clearTimeout(progressTimer); $('dlProgress').classList.add('hidden'); }
 function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 // Server row -> the record shape the workbook builder already understands.
@@ -4725,7 +4773,7 @@ function serverToRecord(sp) {
 
 // ── Batch list ───────────────────────────────────────────────────────────────
 async function loadBatches() {
-    if (!authSession) return;
+    if (!isAdmin()) return;                           // members never see (or ask for) the export batches
     try {
         exportState.batches = (await api('/api/exports?limit=20')).items;
         exportState.loaded = true;
@@ -4740,9 +4788,7 @@ function renderExportReady() {
     const n = readyCount(), admin = isAdmin();
     $('exportReady').textContent = n;
     $('exportOpenBtn').classList.toggle('hidden', !admin);
-    $('exportAdminNote').classList.toggle('hidden', !admin);
-    $('exportMemberNote').classList.toggle('hidden', admin);
-    $('exportTitle').textContent = admin ? 'Export to BRAHMS' : 'Export batches';
+    $('exportSection').style.display = admin ? '' : 'none';      // the whole export area is for admins only
     const btn = $('exportOpenBtn');
     btn.disabled = false;                           // the dialog explains "nothing ready"; it also offers this page's specimens
     btn.title = n ? '' : 'Nothing is processed yet';
@@ -4760,6 +4806,8 @@ function batchRow(b) {
     when.append(h('div', null, whenText(b.created_at)), h('div', 'text-[0.72rem] text-[#6b7a6b]', b.created_by_name || ''));
     tr.append(when);
     tr.append(cell(b.label, 'no label'));
+    const fileTd = h('td', 'break-all font-mono text-[0.72rem] text-[#3a453a]', batchFileBase(b, 'herbarium_brahms') + '.xlsx');
+    tr.append(fileTd);
     const count = h('td', 'text-[0.78rem]');
     count.append(h('div', null, plural(b.current_count, 'specimen', 'specimens')));
     const parts = [];
@@ -4803,12 +4851,15 @@ async function downloadBatchWorkbook(b, btn) {
     btn.disabled = true;
     try {
         const dir = await usableFolder();              // asked first, while the click still counts as a user action
+        progressStart('Fetching the batch…'); await tick();
         const data = await api(`/api/exports/${b.id}`);
-        if (!data.specimens.length) { exportFlash('Every specimen in this batch has been re-opened, so there is nothing to put in a workbook.', 'error'); return; }
-        await downloadBrahmsWorkbook(data.specimens.map(serverToRecord), batchFileBase(b, 'herbarium_brahms') + '.xlsx', dir);
-        exportFlash(dir ? `Saved the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')} in the folder "${dir.name}".`
-                        : `Downloaded the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')}.`, 'ok');
-    } catch (err) { exportFlash('Could not build the workbook: ' + err.message, 'error'); }
+        if (!data.specimens.length) { progressFail(); exportFlash('Every specimen in this batch has been re-opened, so there is nothing to put in a workbook.', 'error'); return; }
+        progressSet(0.4, 'Building the workbook…'); await tick();
+        const saved = await downloadBrahmsWorkbook(data.specimens.map(serverToRecord), redownloadName(b), dir);
+        progressDone('Workbook ready');
+        exportFlash(dir ? `Saved ${saved} (${plural(data.specimens.length, 'specimen', 'specimens')}) in the folder "${dir.name}".`
+                        : `Downloaded ${saved} (${plural(data.specimens.length, 'specimen', 'specimens')}).`, 'ok');
+    } catch (err) { progressFail(); exportFlash('Could not build the workbook: ' + err.message, 'error'); }
     finally { btn.disabled = false; }
 }
 async function downloadBatchPhotos(b, btn) {
@@ -4823,16 +4874,21 @@ async function downloadBatchPhotos(b, btn) {
             return;
         }
         const zip = new JSZip();
-        have.forEach(s => zip.file(s.image_filename, dataUrlToBlob(local.get(s.id).thumb)));   // named exactly as in the workbook
-        const blob = await zip.generateAsync({ type: 'blob' });
+        progressStart('Adding photos…');
+        for (let i = 0; i < have.length; i++) {
+            zip.file(have[i].image_filename, dataUrlToBlob(local.get(have[i].id).thumb));   // named exactly as in the workbook
+            if (i % 5 === 0) { progressSet(0.3 * i / have.length, `Adding photos… ${i + 1} of ${have.length}`); await tick(); }
+        }
+        const blob = await zip.generateAsync({ type: 'blob' }, meta => progressSet(0.3 + 0.7 * meta.percent / 100, `Compressing… ${Math.round(meta.percent)}%`));
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = batchFileBase(b, 'herbarium_photos') + '.zip';
+        a.download = batchFileBase(b, 'herbarium_photos') + '_zipped_' + stamp(new Date()) + '.zip';
         a.click();
+        progressDone('Photo ZIP ready');
         const missing = data.specimens.length - have.length;
         exportFlash(`Zipped ${have.length} of ${plural(data.specimens.length, 'photo', 'photos')}.` +
             (missing ? ` The other ${missing} are on the computers that processed them.` : ''), 'ok');
-    } catch (err) { exportFlash('Could not build the photo ZIP: ' + err.message, 'error'); }
+    } catch (err) { progressFail(); exportFlash('Could not build the photo ZIP: ' + err.message, 'error'); }
     finally { btn.disabled = false; }
 }
 
@@ -4880,12 +4936,15 @@ $('exportFolderPick').addEventListener('click', async () => {
     try { await askForFolder(); } catch (err) { setMessage($('exportModalMessage'), 'Could not open the folder picker: ' + err.message, 'error'); }
     refreshFolderBox();
 });
-async function savePhotosToFolder(dir, specimens) {
+async function savePhotosToFolder(dir, specimens, onProgress) {
     const local = new Map(allSpecimens.filter(r => r.serverId && r.thumb).map(r => [r.serverId, r]));
     const have = specimens.filter(s => local.has(s.id));
     if (!have.length) return 0;
     const photos = await dir.getDirectoryHandle('photos', { create: true });
-    for (const s of have) await writeFileToFolder(photos, s.image_filename, dataUrlToBlob(local.get(s.id).thumb));
+    for (let i = 0; i < have.length; i++) {
+        await writeFileToFolder(photos, have[i].image_filename, dataUrlToBlob(local.get(have[i].id).thumb));
+        if (onProgress) onProgress(i + 1, have.length);
+    }
     return have.length;
 }
 $('exportForm').addEventListener('submit', async e => {
@@ -4904,6 +4963,7 @@ $('exportForm').addEventListener('submit', async e => {
         refreshFolderBox();
     }
     btn.disabled = true; btn.textContent = 'Exporting…';
+    progressStart('Exporting the specimens…');
     try {
         // Make sure what the server holds is what this page shows.
         for (const r of allSpecimens) { try { await r._chain; } catch (err) {} }
@@ -4916,7 +4976,9 @@ $('exportForm').addEventListener('submit', async e => {
         const body = {};
         if (label) body.label = label;
         if (document.querySelector('input[name="exportScope"]:checked').value === 'page') body.specimen_ids = pageProcessedIds();
+        progressSet(0.15, 'Exporting the specimens…');
         const res = await api('/api/exports', { method: 'POST', body });
+        progressSet(0.4, 'Building the BRAHMS workbook…'); await tick();
 
         for (const sp of res.specimens) {           // keep this page's own records in step with the database
             const rec = allSpecimens.find(r => r.serverId === sp.id);
@@ -4928,22 +4990,27 @@ $('exportForm').addEventListener('submit', async e => {
         const skippedText = res.skipped.length
             ? ` ${plural(res.skipped.length, 'specimen was', 'specimens were')} skipped because ${res.skipped.length === 1 ? 'it is' : 'they are'} not Processed.` : '';
         try {
-            await downloadBrahmsWorkbook(res.specimens.map(serverToRecord), batchFileBase(res.batch, 'herbarium_brahms') + '.xlsx', dir);
+            const saved = await downloadBrahmsWorkbook(res.specimens.map(serverToRecord), batchFileBase(res.batch, 'herbarium_brahms') + '.xlsx', dir);
+            progressSet(0.65, dir ? 'Workbook saved' : 'Workbook ready');
             if (dir) {
                 let photoText = '';
                 if ($('exportSavePhotos').checked) {
-                    try { const k = await savePhotosToFolder(dir, res.specimens); photoText = k ? ` ${plural(k, 'photo was', 'photos were')} saved in its "photos" subfolder.` : ' None of the photos are on this computer, so no photos were saved.'; }
+                    try { const k = await savePhotosToFolder(dir, res.specimens, (i, n) => progressSet(0.65 + 0.35 * i / n, `Saving photos… ${i} of ${n}`)); photoText = k ? ` ${plural(k, 'photo was', 'photos were')} saved in its "photos" subfolder.` : ' None of the photos are on this computer, so no photos were saved.'; }
                     catch (err) { photoText = ` The photos could not be saved (${err.message}); use "Photos (ZIP)" on the batch below.`; }
                 }
-                exportFlash(text + `. The workbook was saved in the folder "${dir.name}".` + photoText + skippedText, 'ok');
+                progressDone('Export complete');
+                exportFlash(text + `. The workbook ${saved} was saved in the folder "${dir.name}".` + photoText + skippedText, 'ok');
             } else {
-                exportFlash(text + '. The workbook was downloaded.' + skippedText + ' Use "Photos (ZIP)" on the batch below to zip the photos on this computer.', 'ok');
+                progressDone('Export complete');
+                exportFlash(text + `. The workbook was downloaded as ${saved}.` + skippedText + ' Use "Photos (ZIP)" on the batch below to zip the photos on this computer.', 'ok');
             }
         } catch (err) {
+            progressFail();
             exportFlash(text + `, but the workbook could not be built (${err.message}). Use "Workbook" on the batch below to try again.` + skippedText, 'error');
         }
         loadQueue(); loadBatches();
     } catch (err) {
+        progressFail();
         setMessage(msg, err.payload && err.payload.code === 'nothing_to_export'
             ? 'There is nothing to export. The specimens are not "Processed" any more (someone may have exported them already).' : err.message, 'error');
         if (err.status === 409) { loadQueue(); loadBatches(); }
