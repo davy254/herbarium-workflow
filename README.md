@@ -1,4 +1,4 @@
-# Herbarium MGRS Validator
+# Herbarium Specimen Digitizer
 
 A team tool for digitizing herbarium specimen labels. A single-file browser front end (`index.html`) reads a photo of a specimen sheet, extracts the taxonomic and collection data, validates or derives its MGRS grid reference, geocodes localities that don't already have coordinates and assigns a unique barcode. A small Flask backend with a PostgreSQL database keeps every specimen, shared by the whole team behind a sign-in. Admins export processed specimens to BRAHMS as time-stamped workbooks and confirm the import.
 
