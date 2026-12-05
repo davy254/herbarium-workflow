@@ -758,6 +758,45 @@
     </div>
 </div>
 
+<!-- BATCH: processed specimens + BRAHMS export -->
+<div class="batch-section">
+    <div class="batch-header">
+        <div class="panel-label" style="margin-bottom:0;">Processed specimens (<span id="specimenCount">0</span>)</div>
+        <div class="batch-actions">
+            <button class="btn-outline" id="clearAllBtn">Clear all</button>
+            <button class="btn-outline" id="exportZipBtn">Download photos (ZIP)</button>
+            <button class="btn-primary" id="exportXlsxBtn">Export to BRAHMS…</button>
+        </div>
+    </div>
+    <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+        Each specimen gets a unique barcode (UUID) on processing, and each photo is named after that UUID to match
+        its "Image Filename" column in the workbook, so BRAHMS's image importer can link them together. Edit a
+        specimen's Barcode or Image Filename in its panel if you need to correct either before exporting.
+    </div>
+    <div id="batchTableWrap">
+        <div class="batch-empty" id="batchEmpty">No specimens processed yet — results will appear here as each upload finishes.</div>
+        <table class="specimen-table" id="specimenTable" style="display:none;">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Barcode</th>
+                    <th>Species</th>
+                    <th>Final MGRS</th>
+                    <th>Source</th>
+                    <th>Locality</th>
+                    <th>Date</th>
+                    <th>Collector</th>
+                    <th>Field #</th>
+                    <th>Elev (m)</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="specimenTableBody"></tbody>
+        </table>
+    </div>
+</div>
+
 <!-- ═══════════════ Step 7: team queue (saved specimens, loaded from the database) ═══════════════ -->
 <div class="batch-section" id="queueSection">
     <div class="batch-header">
@@ -811,55 +850,20 @@
     </div>
 </div>
 
-<!-- BATCH: processed specimens + BRAHMS export -->
-<div class="batch-section">
-    <div class="batch-header">
-        <div class="panel-label" style="margin-bottom:0;">Processed specimens (<span id="specimenCount">0</span>)</div>
-        <div class="batch-actions">
-            <button class="btn-outline" id="clearAllBtn">Clear all</button>
-            <button class="btn-outline" id="exportZipBtn">Download photos (ZIP)</button>
-            <button class="btn-primary" id="exportXlsxBtn">Export to BRAHMS…</button>
-        </div>
-    </div>
-    <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
-        Each specimen gets a unique barcode (UUID) on processing, and each photo is named after that UUID to match
-        its "Image Filename" column in the workbook, so BRAHMS's image importer can link them together. Edit a
-        specimen's Barcode or Image Filename in its panel if you need to correct either before exporting.
-    </div>
-    <div id="batchTableWrap">
-        <div class="batch-empty" id="batchEmpty">No specimens processed yet — results will appear here as each upload finishes.</div>
-        <table class="specimen-table" id="specimenTable" style="display:none;">
-            <thead>
-                <tr>
-                    <th></th>
-                    <th>Barcode</th>
-                    <th>Species</th>
-                    <th>Final MGRS</th>
-                    <th>Source</th>
-                    <th>Locality</th>
-                    <th>Date</th>
-                    <th>Collector</th>
-                    <th>Field #</th>
-                    <th>Elev (m)</th>
-                    <th>Status</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody id="specimenTableBody"></tbody>
-        </table>
-    </div>
-</div>
-
 <!-- ═══════════════ Step 8: export batches (BRAHMS export + import confirmation) ═══════════════ -->
 <div class="batch-section" id="exportSection">
     <div class="batch-header">
-        <div class="panel-label" style="margin-bottom:0;">Export to BRAHMS</div>
+        <div class="panel-label" style="margin-bottom:0;" id="exportTitle">Export to BRAHMS</div>
         <div class="batch-actions" style="align-items:center;flex-wrap:wrap;">
             <button class="btn-outline" id="exportRefresh" type="button">Refresh</button>
             <button class="btn-primary" id="exportOpenBtn" type="button">Export to BRAHMS…</button>
         </div>
     </div>
-    <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+    <div id="exportMemberNote" class="hidden" style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+        Only an admin can export to BRAHMS and confirm the import. You can still see each batch below, zip the photos of a batch that are
+        on this computer ("Photos (ZIP)") and show a batch in the team queue ("View").
+    </div>
+    <div id="exportAdminNote" style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
         <strong id="exportReady">0</strong> processed specimens are ready. Exporting marks them "Exported" for the whole team, downloads the
         BRAHMS workbook and keeps the batch below, so the workbook can be downloaded again. After you import the workbook into BRAHMS,
         use "Confirm in BRAHMS" so the specimens show as "In BRAHMS". Photos are never uploaded: each person zips the photos that are on their own computer.
@@ -1139,6 +1143,8 @@ function updateUserBar() {
     $('userName').textContent = u.name;
     $('userRole').textContent = u.role;
     $('btnUsers').classList.toggle('hidden', u.role !== 'admin');
+    $('exportXlsxBtn').classList.toggle('hidden', u.role !== 'admin');   // exporting to BRAHMS is admin only
+    if (typeof renderBatches === 'function') renderBatches();
     show(bar);
 }
 $('btnSignOut').addEventListener('click', () => {
@@ -1338,6 +1344,16 @@ initAuth();
             <label for="exportLabel" class="mb-1 block text-sm font-medium text-[#3a453a]">Batch label <span class="font-normal text-[#6b7a6b]">(optional)</span></label>
             <input id="exportLabel" type="text" maxlength="200" placeholder="For example: Week 49, Kitui collections"
                 class="w-full rounded-md border border-[#c5ccc5] px-3 py-2 text-sm outline-none focus:border-[#3d9e5e] focus:ring-2 focus:ring-[#3d9e5e]/30">
+        </div>
+        <div id="exportFolderBox" class="hidden space-y-2 rounded-md border border-[#e0e5e0] bg-[#f7f9f7] p-3 text-sm text-[#3a453a]">
+            <label class="flex items-start gap-2"><input id="exportUseFolder" type="checkbox" checked class="mt-1">
+                <span>Save into a folder I choose <span class="text-[#6b7a6b]">(instead of the Downloads folder)</span></span></label>
+            <div id="exportFolderRow" class="flex flex-wrap items-center gap-2 pl-6 text-xs">
+                <span id="exportFolderName" class="text-[#6b7a6b]">You will be asked to pick a folder when you export.</span>
+                <button id="exportFolderPick" type="button" class="rounded-md border border-[#c5ccc5] px-2 py-1 text-xs hover:bg-[#f0f2f0]">Choose folder…</button>
+            </div>
+            <label id="exportPhotosRow" class="flex items-start gap-2 pl-6 text-xs"><input id="exportSavePhotos" type="checkbox" checked class="mt-0.5">
+                <span>Also save the photos of this batch that are on this computer, in a <code>photos</code> subfolder</span></label>
         </div>
         <p class="text-xs text-[#6b7a6b]">These specimens will be marked <strong>Exported</strong> and locked for everyone. Only an admin can re-open them. The workbook downloads now and can be downloaded again from the batch list.</p>
         <p id="exportModalMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
@@ -4202,7 +4218,7 @@ async function exportPhotosZip() {
 
 // Step 8: builds and downloads the BRAHMS workbook for the given records (see serverToRecord in the
 // Step 8 script, which supplies the rows of an export batch).
-function downloadBrahmsWorkbook(toExport, filename) {
+async function downloadBrahmsWorkbook(toExport, filename, dirHandle) {
     if (typeof XLSX === 'undefined') throw new Error('The Excel library (SheetJS) did not load. Check your network connection and reload the page.');
 
     const headers = [
@@ -4267,10 +4283,46 @@ function downloadBrahmsWorkbook(toExport, filename) {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Specimens');
-    XLSX.writeFile(wb, filename);
+    if (dirHandle) {                                   // a folder the person chose: write the file straight into it
+        const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        await writeFileToFolder(dirHandle, filename, new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    } else {
+        XLSX.writeFile(wb, filename);                  // normal browser download
+    }
 }
 
-document.getElementById('exportXlsxBtn').addEventListener('click', () => openExportDialog());   // Step 8: the workbook now comes from a server export batch
+// ── Saving into a chosen folder (File System Access API: Chrome, Edge, Opera; not Firefox or Safari) ──
+const canPickFolder = typeof window.showDirectoryPicker === 'function';
+let exportFolder = null;                               // the folder chosen in this session (browsers do not allow remembering it silently)
+async function writeFileToFolder(dir, name, blob) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();
+    try { await w.write(blob); } finally { await w.close(); }
+}
+// Returns a folder handle, or null when the person closes the picker.
+async function askForFolder() {
+    try {
+        const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'herbarium-export' });
+        exportFolder = dir;
+        return dir;
+    } catch (err) {
+        if (err && err.name === 'AbortError') return null;
+        throw err;
+    }
+}
+// The remembered folder, if the browser still lets us write to it (may show a one-click permission prompt).
+async function usableFolder() {
+    if (!exportFolder) return null;
+    try {
+        const opts = { mode: 'readwrite' };
+        if (exportFolder.queryPermission && await exportFolder.queryPermission(opts) === 'granted') return exportFolder;
+        if (exportFolder.requestPermission && await exportFolder.requestPermission(opts) === 'granted') return exportFolder;
+    } catch (err) { /* fall through */ }
+    exportFolder = null;
+    return null;
+}
+
+document.getElementById('exportXlsxBtn').addEventListener('click', () => { if (isAdmin()) openExportDialog(); });   // Step 8: the workbook now comes from a server export batch
 document.getElementById('exportZipBtn').addEventListener('click', exportPhotosZip);
 document.getElementById('clearAllBtn').addEventListener('click', () => {
     allSpecimens = [];
@@ -4683,9 +4735,14 @@ async function loadBatches() {
         if (!exportState.loaded) $('exportEmpty').textContent = 'The export batches could not be loaded. Use Refresh to try again.';
     }
 }
+function isAdmin() { return !!(authSession && authSession.user && authSession.user.role === 'admin'); }
 function renderExportReady() {
-    const n = readyCount();
+    const n = readyCount(), admin = isAdmin();
     $('exportReady').textContent = n;
+    $('exportOpenBtn').classList.toggle('hidden', !admin);
+    $('exportAdminNote').classList.toggle('hidden', !admin);
+    $('exportMemberNote').classList.toggle('hidden', admin);
+    $('exportTitle').textContent = admin ? 'Export to BRAHMS' : 'Export batches';
     const btn = $('exportOpenBtn');
     btn.disabled = false;                           // the dialog explains "nothing ready"; it also offers this page's specimens
     btn.title = n ? '' : 'Nothing is processed yet';
@@ -4723,10 +4780,10 @@ function batchRow(b) {
         btn.addEventListener('click', () => fn(btn));
         actions.append(btn); return btn;
     };
-    mk('Workbook', 'Download the BRAHMS workbook for this batch again', btn => downloadBatchWorkbook(b, btn));
+    if (isAdmin()) mk('Workbook', 'Download the BRAHMS workbook for this batch again', btn => downloadBatchWorkbook(b, btn));
     mk('Photos (ZIP)', 'Zip the photos of this batch that are on this computer', btn => downloadBatchPhotos(b, btn));
     mk('View', 'Show this batch in the team queue', () => viewBatch(b));
-    if (b.exported_count) mk('Confirm in BRAHMS…', 'Mark the specimens as imported into BRAHMS', () => openConfirmBatch(b));
+    if (b.exported_count && isAdmin()) mk('Confirm in BRAHMS…', 'Mark the specimens as imported into BRAHMS', () => openConfirmBatch(b));
     const act = h('td'); act.append(actions); tr.append(act);
     return tr;
 }
@@ -4739,16 +4796,18 @@ function renderBatches() {
     if (!has) $('exportEmpty').textContent = 'No export batches yet. Processed specimens are exported together as a batch.';
 }
 $('exportRefresh').addEventListener('click', () => { loadBatches(); loadQueue(); });
-$('exportOpenBtn').addEventListener('click', () => openExportDialog());
+$('exportOpenBtn').addEventListener('click', () => { if (isAdmin()) openExportDialog(); });
 
 // ── Re-download a batch's workbook / zip this computer's photos ──────────────
 async function downloadBatchWorkbook(b, btn) {
     btn.disabled = true;
     try {
+        const dir = await usableFolder();              // asked first, while the click still counts as a user action
         const data = await api(`/api/exports/${b.id}`);
         if (!data.specimens.length) { exportFlash('Every specimen in this batch has been re-opened, so there is nothing to put in a workbook.', 'error'); return; }
-        downloadBrahmsWorkbook(data.specimens.map(serverToRecord), batchFileBase(b, 'herbarium_brahms') + '.xlsx');
-        exportFlash(`Downloaded the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')}.`, 'ok');
+        await downloadBrahmsWorkbook(data.specimens.map(serverToRecord), batchFileBase(b, 'herbarium_brahms') + '.xlsx', dir);
+        exportFlash(dir ? `Saved the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')} in the folder "${dir.name}".`
+                        : `Downloaded the workbook with ${plural(data.specimens.length, 'specimen', 'specimens')}.`, 'ok');
     } catch (err) { exportFlash('Could not build the workbook: ' + err.message, 'error'); }
     finally { btn.disabled = false; }
 }
@@ -4803,8 +4862,31 @@ async function openExportDialog() {
     $('exportScopePageText').textContent = `Only the ${m} processed ${m === 1 ? 'specimen' : 'specimens'} from this page (this session)`;
     if (m) show($('exportScopePageRow'), 'flex'); else hide($('exportScopePageRow'), 'flex');
     document.querySelector(`input[name="exportScope"][value="${n > 0 ? 'all' : 'page'}"]`).checked = true;
+    refreshFolderBox();
     $('exportSubmit').disabled = n === 0 && m === 0;
     if (n === 0 && m === 0) setMessage(msg, 'Specimens become ready when they reach "Processed" in the team queue.', 'error');
+}
+function refreshFolderBox() {
+    if (!canPickFolder) { hide($('exportFolderBox')); return; }
+    show($('exportFolderBox'));
+    const on = $('exportUseFolder').checked;
+    $('exportFolderRow').classList.toggle('hidden', !on);
+    $('exportPhotosRow').classList.toggle('hidden', !on);
+    $('exportFolderName').textContent = exportFolder ? `Folder: ${exportFolder.name}` : 'You will be asked to pick a folder when you export.';
+    $('exportFolderPick').textContent = exportFolder ? 'Change folder…' : 'Choose folder…';
+}
+$('exportUseFolder').addEventListener('change', refreshFolderBox);
+$('exportFolderPick').addEventListener('click', async () => {
+    try { await askForFolder(); } catch (err) { setMessage($('exportModalMessage'), 'Could not open the folder picker: ' + err.message, 'error'); }
+    refreshFolderBox();
+});
+async function savePhotosToFolder(dir, specimens) {
+    const local = new Map(allSpecimens.filter(r => r.serverId && r.thumb).map(r => [r.serverId, r]));
+    const have = specimens.filter(s => local.has(s.id));
+    if (!have.length) return 0;
+    const photos = await dir.getDirectoryHandle('photos', { create: true });
+    for (const s of have) await writeFileToFolder(photos, s.image_filename, dataUrlToBlob(local.get(s.id).thumb));
+    return have.length;
 }
 $('exportForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -4812,6 +4894,14 @@ $('exportForm').addEventListener('submit', async e => {
     if (typeof XLSX === 'undefined') {
         setMessage(msg, 'The Excel library (SheetJS) did not load, so the workbook cannot be built. Nothing was exported. Check your connection, reload the page and try again.', 'error');
         return;
+    }
+    // Ask for the folder FIRST: browsers only open the picker while the click is fresh, and a cancelled picker exports nothing.
+    let dir = null;
+    if (canPickFolder && $('exportUseFolder').checked) {
+        try { dir = exportFolder ? await usableFolder() : null; if (!dir) dir = await askForFolder(); }
+        catch (err) { setMessage(msg, 'Could not open the folder picker: ' + err.message + ' Untick "Save into a folder I choose" to download normally.', 'error'); return; }
+        if (!dir) { setMessage(msg, 'No folder was chosen, so nothing was exported. Choose a folder, or untick "Save into a folder I choose" to download normally.', 'error'); refreshFolderBox(); return; }
+        refreshFolderBox();
     }
     btn.disabled = true; btn.textContent = 'Exporting…';
     try {
@@ -4838,8 +4928,17 @@ $('exportForm').addEventListener('submit', async e => {
         const skippedText = res.skipped.length
             ? ` ${plural(res.skipped.length, 'specimen was', 'specimens were')} skipped because ${res.skipped.length === 1 ? 'it is' : 'they are'} not Processed.` : '';
         try {
-            downloadBrahmsWorkbook(res.specimens.map(serverToRecord), batchFileBase(res.batch, 'herbarium_brahms') + '.xlsx');
-            exportFlash(text + '. The workbook was downloaded.' + skippedText + ' Use "Photos (ZIP)" on the batch below to zip the photos on this computer.', 'ok');
+            await downloadBrahmsWorkbook(res.specimens.map(serverToRecord), batchFileBase(res.batch, 'herbarium_brahms') + '.xlsx', dir);
+            if (dir) {
+                let photoText = '';
+                if ($('exportSavePhotos').checked) {
+                    try { const k = await savePhotosToFolder(dir, res.specimens); photoText = k ? ` ${plural(k, 'photo was', 'photos were')} saved in its "photos" subfolder.` : ' None of the photos are on this computer, so no photos were saved.'; }
+                    catch (err) { photoText = ` The photos could not be saved (${err.message}); use "Photos (ZIP)" on the batch below.`; }
+                }
+                exportFlash(text + `. The workbook was saved in the folder "${dir.name}".` + photoText + skippedText, 'ok');
+            } else {
+                exportFlash(text + '. The workbook was downloaded.' + skippedText + ' Use "Photos (ZIP)" on the batch below to zip the photos on this computer.', 'ok');
+            }
         } catch (err) {
             exportFlash(text + `, but the workbook could not be built (${err.message}). Use "Workbook" on the batch below to try again.` + skippedText, 'error');
         }
