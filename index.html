@@ -494,6 +494,11 @@
             vertical-align: middle;
         }
         table.specimen-table tr:hover td { background: #fafbfa; }
+        /* Rows of photos that were added together (one drop or one file selection) share a colour */
+        table.specimen-table tr[data-upload] td { background: var(--grp-bg); }
+        table.specimen-table tr[data-upload] td:first-child { box-shadow: inset 4px 0 0 var(--grp-edge); }
+        table.specimen-table tr[data-upload]:hover td { filter: brightness(0.96); }
+        .sp-upload-tag { display: inline-block; margin-top: 3px; padding: 0 5px; border-radius: 3px; font-size: 0.62rem; font-family: 'Inter', sans-serif; color: #3a453a; background: rgba(255,255,255,0.7); border: 1px solid var(--grp-edge); }
         .sp-thumb {
             width: 44px; height: 44px; object-fit: cover;
             border-radius: 4px; border: 1px solid #dde3dd;
@@ -769,6 +774,7 @@
         </div>
     </div>
     <div style="font-size:0.75rem;color:#8a9a8a;margin:-0.5rem 0 1rem;font-family:'Inter',sans-serif;">
+        Rows with the same colour (and the same "Upload" number) were added together. Newest first.
         Each specimen gets a unique barcode (UUID) on processing, and each photo is named after that UUID to match
         its "Image Filename" column in the workbook, so BRAHMS's image importer can link them together. Edit a
         specimen's Barcode or Image Filename in its panel if you need to correct either before exporting.
@@ -3548,6 +3554,11 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
 // processed. ────────────────────────────────────────────────────────────────
 let allSpecimens = [];
 let specimenCounter = 0;
+let uploadSeq = 0;            // counts uploads (one drop or file selection) in this session
+let currentUploadGroup = 0;   // the upload the specimen being processed belongs to
+const UPLOAD_COLORS = [       // [row background, edge/label colour]
+    ['#eaf5ec', '#3d9e5e'], ['#e8f0fa', '#4a7fc1'], ['#fdf3e1', '#d9992b'],
+    ['#f3e9f7', '#9b59b6'], ['#fde9e9', '#d9534f'], ['#e6f4f4', '#2a9d9d']];
 let currentSpecimenId = null; // which specimen's data is currently shown in the results panel
 
 function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, method, claim) {
@@ -3603,6 +3614,7 @@ function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, 
         snapshotHTML: document.getElementById('resultsAll').innerHTML,
         snapshotBadge: document.getElementById('methodBadge').innerText,
         // Team database (Step 5)
+        uploadGroup: currentUploadGroup,
         serverId: claim ? claim.serverId : null,
         version: claim ? claim.version : null,
         serverStatus: claim ? 'processing' : null,
@@ -4101,6 +4113,11 @@ function renderSpecimenTable() {
     tableEl.style.display = 'table';
 
     // Newest first: the last specimen processed is the first row. (allSpecimens itself keeps processing order.)
+    const groupAttrs = r => {
+        if (!r.uploadGroup) return '';
+        const [bg, edge] = UPLOAD_COLORS[(r.uploadGroup - 1) % UPLOAD_COLORS.length];
+        return ` data-upload="${r.uploadGroup}" style="--grp-bg:${bg};--grp-edge:${edge}" title="Added together with the other rows of this colour (upload ${r.uploadGroup})"`;
+    };
     bodyEl.innerHTML = [...allSpecimens].reverse().map(r => {
         // fieldNumber is normally already resolved at extraction time (see
         // normalizeExtracted's collector/field_number split). The fallback
@@ -4110,10 +4127,11 @@ function renderSpecimenTable() {
         const collectorName = fallback.name || r.collector || '';
         const fieldNumber = r.fieldNumber || fallback.fieldNumber || '';
         return `
-        <tr>
+        <tr${groupAttrs(r)}>
             <td>
                 <img class="sp-thumb" src="${r.thumb}" alt="">
                 <div style="font-size:0.62rem;color:#8a9a8a;font-family:'IBM Plex Mono',monospace;max-width:60px;overflow-wrap:break-word;margin-top:3px;">${escapeHtml(r.imageFilename)}</div>
+                ${r.uploadGroup ? `<span class="sp-upload-tag">Upload ${r.uploadGroup}</span>` : ''}
             </td>
             <td class="sp-mgrs">${escapeHtml(r.barcode) || '<span class="sp-empty-cell">no barcode</span>'}</td>
             <td>
@@ -5304,6 +5322,7 @@ function updateQueueIndicator() {
 async function enqueueFiles(fileList) {
     const files = Array.from(fileList);          // copy now: the input's list is cleared right after this call
     if (!files.length) return;
+    const uploadGroup = ++uploadSeq;             // everything added in this one drop / selection shares a colour in the table
     showUploadNotice(`Checking ${files.length} photo${files.length === 1 ? '' : 's'} against the team database…`, 'info');
     try {
         const entries = [];
@@ -5312,7 +5331,7 @@ async function enqueueFiles(fileList) {
             const sha256 = await sha256Hex(file);
             if (seen.has(sha256)) { addDuplicateNotice({ file, sha256, inBatch: true }); continue; }
             seen.add(sha256);
-            entries.push({ file, sha256 });
+            entries.push({ file, sha256, uploadGroup });
         }
         const matches = await checkDuplicates(entries.map(e => e.sha256));
         let fresh = 0;
@@ -5341,6 +5360,8 @@ async function processQueue() {
 }
 
 function handleFile(item) {
+    if (!item.uploadGroup) item.uploadGroup = ++uploadSeq;      // photos queued some other way (e.g. processing again) get their own colour
+    currentUploadGroup = item.uploadGroup;
     return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = async (e) => {
