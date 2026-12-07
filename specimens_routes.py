@@ -541,15 +541,22 @@ def claim_specimen(specimen_id):
 @bp.delete("/api/specimens/<uuid:specimen_id>")
 @login_required
 def delete_specimen(specimen_id):
-    """Admin only. Not allowed once a specimen has been exported."""
-    if g.user["role"] != "admin":
-        raise ApiError(403, "Admin access required")
+    """Delete a specimen and its history (events). An admin may delete any specimen; a member only the ones
+    they added themselves, and not while someone else is working on it. Exported specimens can never be deleted.
+    Photos are not on the server, so there is nothing else to remove."""
+    is_admin = g.user["role"] == "admin"
     with get_conn() as conn:
         row = _lock_row(conn, specimen_id)
         if not row:
             raise ApiError(404, "Specimen not found")
         if row["status"] in LOCKED:
             raise ApiError(409, "Exported specimens cannot be deleted", code="locked")
+        if not is_admin:
+            if str(row.get("created_by")) != str(g.user["id"]):
+                raise ApiError(403, "Only an admin or the person who added a specimen can delete it")
+            if row["status"] in CLAIMABLE and claim_active(row, _now()) and str(row["claimed_by"]) != str(g.user["id"]):
+                raise _claimed_error(row)
+        conn.execute("DELETE FROM specimen_events WHERE specimen_id = %s::uuid", (str(specimen_id),))
         conn.execute("DELETE FROM specimens WHERE id = %s::uuid", (str(specimen_id),))
     return jsonify({"ok": True})
 

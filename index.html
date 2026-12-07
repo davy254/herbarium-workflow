@@ -768,7 +768,7 @@
     <div class="batch-header">
         <div class="panel-label" style="margin-bottom:0;">Processed specimens (<span id="specimenCount">0</span>)</div>
         <div class="batch-actions">
-            <button class="btn-outline" id="clearAllBtn">Clear all</button>
+            <button class="btn-outline" id="clearAllBtn" title="Clears this table on this page only. The specimens stay in the team database.">Clear all</button>
             <button class="btn-outline" id="exportZipBtn">Download photos (ZIP)</button>
             <button class="btn-primary" id="exportXlsxBtn">Export to BRAHMS…</button>
         </div>
@@ -4021,15 +4021,39 @@ function wireSchemeOverrideButton() {
     if (btn) btn.onclick = applySchemeOverride;
 }
 
-function removeSpecimen(id) {
+async function removeSpecimen(id) {
     const r = allSpecimens.find(s => s.id === id);
-    if (r && r.serverId) {
-        const unsaved = (r.sync === 'error' || r.sync === 'conflict') ? '\n\nWARNING: its latest changes are NOT saved to the server yet.' : '';
-        if (!confirm('Remove this specimen from this page only?\n\nIt stays recorded in the team database, so its photo will be recognised as already processed.' + unsaved)) return;
+    if (!r) return;
+    if (!r.serverId) {                                      // never saved to the database: just drop the row
+        allSpecimens = allSpecimens.filter(s => s.id !== id);
+        renderSpecimenTable(); updateSyncIndicator();
+        return;
+    }
+    if (['exported', 'in_brahms'].includes(r.serverStatus)) {
+        alert('This specimen has been exported to BRAHMS and cannot be deleted. An admin can re-open it first.');
+        return;
+    }
+    if (!confirm(`Delete ${r.barcode || 'this specimen'} permanently?\n\nIt is removed from the team database together with its history, and disappears from the Team queue for everyone. ` +
+                 `The photo on your computer is not touched, and the photo can be processed again later.\n\nThis cannot be undone.`)) return;
+    try { await r._chain; } catch (e) { /* unsaved edits are about to be discarded anyway */ }
+    try {
+        try {
+            await api(`/api/specimens/${r.serverId}`, { method: 'DELETE' });
+        } catch (err) {
+            if (err.status !== 404) throw err;               // 404: already gone, so the page just catches up
+        }
+    } catch (err) {
+        alert(err.status === 403 ? 'Only an admin or the person who added this specimen can delete it.'
+            : err.status === 409 ? (err.payload && err.payload.code === 'locked'
+                ? 'This specimen has been exported to BRAHMS and cannot be deleted.' : err.message)
+            : 'Could not delete the specimen: ' + err.message);
+        return;
     }
     allSpecimens = allSpecimens.filter(s => s.id !== id);
     renderSpecimenTable();
     updateSyncIndicator();
+    if (typeof refreshQueueSoon === 'function') refreshQueueSoon();      // the Team queue and its counts catch up
+    if (typeof loadBatches === 'function') loadBatches();
 }
 
 function escapeHtml(s) {
@@ -4226,7 +4250,7 @@ function renderSpecimenTable() {
                 <div class="row-actions">
                     <button class="row-btn" onclick="viewSpecimen('${r.id}')">View</button>
                     ${r.serverId && REEXTRACT_FROM.includes(r.serverStatus) ? `<button class="row-btn" title="Run the AI extraction again on this photo" onclick="reextractLocal('${r.id}')">Re-extract</button>` : ''}
-                    <button class="row-btn danger" onclick="removeSpecimen('${r.id}')">Remove</button>
+                    <button class="row-btn danger" title="Delete this specimen from the team database" onclick="removeSpecimen('${r.id}')">Remove</button>
                 </div>
             </td>
         </tr>
