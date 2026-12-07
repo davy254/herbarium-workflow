@@ -229,7 +229,7 @@ _NAMES = "cu.name AS claimed_by_name, cr.name AS created_by_name, up.name AS upd
 _LIST_COLUMNS = """s.id, s.barcode, s.image_filename, s.original_name, s.status, s.status_note,
   s.species, s.collector, s.field_number, s.collected_date, s.lat, s.lon, s.final_mgrs,
   s.elevation_m, s.version, s.created_at, s.updated_at, s.claimed_by, s.claimed_at,
-  s.created_by, s.updated_by"""
+  s.created_by, s.updated_by, s.upload_id"""
 _CONSTRAINT_TO_FIELD = {
     "specimens_barcode_key": "barcode",
     "specimens_sha256_key": "sha256",
@@ -392,6 +392,12 @@ def create_specimen():
     columns = {"barcode": barcode, "sha256": sha, "status": status, "status_note": note,
                "created_by": user_id, "updated_by": user_id}
     columns.update(fields)
+    upload_id = data.get("upload_id")
+    if upload_id not in (None, ""):                 # which drop / file selection the photo came from (row colours)
+        try:
+            columns["upload_id"] = str(uuid.UUID(str(upload_id)))
+        except ValueError:
+            raise ApiError(400, "upload_id must be an id", field="upload_id")
     if status in CLAIMABLE:
         columns["claimed_by"], columns["claimed_at"] = user_id, now
 
@@ -400,7 +406,7 @@ def create_specimen():
         names.append(column)
         if column == "status":
             placeholders.append("%s::specimen_status")
-        elif column in ("created_by", "updated_by", "claimed_by"):
+        elif column in ("created_by", "updated_by", "claimed_by", "upload_id"):
             placeholders.append("%s::uuid")
         elif column == "extra":
             placeholders.append("%s")

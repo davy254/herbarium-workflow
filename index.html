@@ -824,6 +824,9 @@
         <span>Showing only export batch “<strong id="queueBatchName"></strong>”.</span>
         <button id="queueBatchClear" type="button" class="rounded border border-indigo-300 px-2 py-0.5 text-xs hover:bg-indigo-100">Show everything</button>
     </div>
+    <div id="queueUploadNote" style="font-size:0.75rem;color:#8a9a8a;margin:-0.25rem 0 0.75rem;font-family:'Inter',sans-serif;">
+        Rows with the same colour and "Upload" number were added together, as in Processed specimens. Use <strong>Re-extract</strong> to run the AI on a photo again.
+    </div>
     <div id="queueTabs" class="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Filter the team queue"></div>
     <p id="queueHint" class="mb-3 hidden text-xs text-[#6b7a6b]"></p>
     <p id="queueMessage" role="status" class="mb-3 hidden rounded-md px-3 py-2 text-sm"></p>
@@ -1340,6 +1343,8 @@ initAuth();
     <div id="dlProgressPct" class="mt-1 text-right text-xs text-[#6b7a6b]">0%</div>
 </div>
 
+<input type="file" id="reextractInput" accept="image/*" class="hidden" aria-hidden="true" tabindex="-1">
+
 <div id="exportModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
     <form id="exportForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
         <h3 class="text-base font-medium text-[#1a1f1a]">Export to BRAHMS</h3>
@@ -1515,6 +1520,58 @@ function renderDupPanel() {
     dupNotices.forEach(n => panel.append(dupCard(n)));
 }
 // Take over an existing record and run the extraction again, keeping its barcode and image name.
+// ── Re-extract: run the AI on a specimen's photo again (for example after a failure) ──
+// The photo itself is only on the computer that processed it. If this page has it, it is used straight away;
+// otherwise the person is asked to pick the photo file again.
+let reextractTarget = null;
+async function startReextract(sp, file, checkPhoto) {
+    try {
+        if (checkPhoto) {                                   // a photo picked by hand: make sure it is the right one
+            const sha = await sha256Hex(file);
+            const match = (await checkDuplicates([sha]))[sha];
+            if (match && match.id !== sp.id) {
+                showUploadNotice(`That photo is already registered as another specimen (${match.barcode}). Choose the photo of ${sp.barcode}.`, 'error');
+                return;
+            }
+            if (!match && !confirm('This photo is not the one first registered for this specimen. Use it anyway?')) return;
+        }
+        if (sp.status !== 'failed' && !confirm(`Run the AI extraction again for ${sp.barcode}? The data read earlier, including any corrections made, will be replaced.`)) return;
+        const data = await api(`/api/specimens/${sp.id}/status`, { method: 'POST', body: { version: sp.version, status: 'processing' } });
+        fileQueue.push({ file, sha256: null, existing: data.specimen, uploadGroup: sp.upload_id || undefined });
+        updateQueueIndicator();
+        showUploadNotice(`Extracting ${sp.barcode} again…`, 'info');
+        processQueue();
+    } catch (err) {
+        showUploadNotice(`Could not start the extraction again: ${err.message}`, 'error');
+    }
+}
+function reextractSpecimen(sp) {                           // from a Team queue row
+    const rec = allSpecimens.find(r => r.serverId === sp.id && r.thumb);
+    if (rec) {
+        const blob = dataUrlToBlob(rec.thumb);
+        startReextract(sp, new File([blob], sp.original_name || sp.image_filename || 'photo.jpg', { type: blob.type }), false);
+        return;
+    }
+    reextractTarget = sp;                                  // the photo is not on this computer: ask for it (a picker must open from the click itself)
+    const input = document.getElementById('reextractInput');
+    input.value = '';
+    input.click();
+}
+async function reextractLocal(id) {                        // from a Processed specimens row
+    const r = allSpecimens.find(x => x.id === id);
+    if (!r || !r.serverId) return;
+    try { await r._chain; } catch (e) { /* the save problem is shown elsewhere */ }
+    const blob = dataUrlToBlob(r.thumb);
+    startReextract({ id: r.serverId, version: r.version, status: r.serverStatus, barcode: r.barcode, image_filename: r.imageFilename,
+                     original_name: r.imageFilename, upload_id: r.uploadGroup },
+                   new File([blob], r.imageFilename || 'photo.jpg', { type: blob.type }), false);
+}
+document.getElementById('reextractInput').addEventListener('change', e => {
+    const file = e.target.files[0], sp = reextractTarget;
+    e.target.value = ''; reextractTarget = null;
+    if (file && sp) startReextract(sp, file, true);
+});
+
 async function reprocessDuplicate(n) {
     let sp = n.existing;
     if (sp.status === 'left_out') {
@@ -1578,7 +1635,8 @@ async function claimForProcessing(item, file, thumbSrc) {
         try {
             const data = await api('/api/specimens', { method: 'POST', body: {
                 sha256: item.sha256, barcode, image_filename: `${barcode}.${ext}`,
-                original_name: file.name, institute_code: getInstituteCode(), status: 'processing'
+                original_name: file.name, institute_code: getInstituteCode(), status: 'processing',
+                upload_id: item.uploadGroup || undefined
             } });
             const sp = data.specimen;
             return { serverId: sp.id, version: sp.version, barcode: sp.barcode, imageFilename: sp.image_filename };
@@ -3554,8 +3612,27 @@ function showResults(extracted, coords, calcMGRS, method, originalLocality, conv
 // processed. ────────────────────────────────────────────────────────────────
 let allSpecimens = [];
 let specimenCounter = 0;
-let uploadSeq = 0;            // counts uploads (one drop or file selection) in this session
-let currentUploadGroup = 0;   // the upload the specimen being processed belongs to
+let uploadSeq = 0;            // counts the uploads this page has seen (one drop or file selection = one upload)
+const uploadNumbers = new Map();   // upload id -> 1, 2, 3 ... in the order this page first saw them
+let currentUploadGroup = null;     // id of the upload the specimen being processed belongs to
+function newUploadId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const x = [...b].map(v => v.toString(16).padStart(2, '0')).join('');
+    return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+function uploadNo(id) {
+    if (!id) return 0;
+    if (!uploadNumbers.has(id)) uploadNumbers.set(id, ++uploadSeq);
+    return uploadNumbers.get(id);
+}
+// Colour and number of an upload: shared by Processed specimens and the Team queue, so the same photos look the same in both.
+function uploadLook(id) {
+    const n = uploadNo(id);
+    if (!n) return null;
+    const [bg, edge] = UPLOAD_COLORS[(n - 1) % UPLOAD_COLORS.length];
+    return { n, bg, edge, title: `Added together with the other rows of this colour (upload ${n})` };
+}
 const UPLOAD_COLORS = [       // [row background, edge/label colour]
     ['#eaf5ec', '#3d9e5e'], ['#e8f0fa', '#4a7fc1'], ['#fdf3e1', '#d9992b'],
     ['#f3e9f7', '#9b59b6'], ['#fde9e9', '#d9534f'], ['#e6f4f4', '#2a9d9d']];
@@ -3614,7 +3691,7 @@ function registerSpecimen(thumbSrc, extracted, coords, calcMGRS, convertedMGRS, 
         snapshotHTML: document.getElementById('resultsAll').innerHTML,
         snapshotBadge: document.getElementById('methodBadge').innerText,
         // Team database (Step 5)
-        uploadGroup: currentUploadGroup,
+        uploadGroup: (uploadNo(currentUploadGroup), currentUploadGroup),
         serverId: claim ? claim.serverId : null,
         version: claim ? claim.version : null,
         serverStatus: claim ? 'processing' : null,
@@ -4114,9 +4191,8 @@ function renderSpecimenTable() {
 
     // Newest first: the last specimen processed is the first row. (allSpecimens itself keeps processing order.)
     const groupAttrs = r => {
-        if (!r.uploadGroup) return '';
-        const [bg, edge] = UPLOAD_COLORS[(r.uploadGroup - 1) % UPLOAD_COLORS.length];
-        return ` data-upload="${r.uploadGroup}" style="--grp-bg:${bg};--grp-edge:${edge}" title="Added together with the other rows of this colour (upload ${r.uploadGroup})"`;
+        const look = uploadLook(r.uploadGroup);
+        return look ? ` data-upload="${look.n}" style="--grp-bg:${look.bg};--grp-edge:${look.edge}" title="${look.title}"` : '';
     };
     bodyEl.innerHTML = [...allSpecimens].reverse().map(r => {
         // fieldNumber is normally already resolved at extraction time (see
@@ -4131,7 +4207,7 @@ function renderSpecimenTable() {
             <td>
                 <img class="sp-thumb" src="${r.thumb}" alt="">
                 <div style="font-size:0.62rem;color:#8a9a8a;font-family:'IBM Plex Mono',monospace;max-width:60px;overflow-wrap:break-word;margin-top:3px;">${escapeHtml(r.imageFilename)}</div>
-                ${r.uploadGroup ? `<span class="sp-upload-tag">Upload ${r.uploadGroup}</span>` : ''}
+                ${r.uploadGroup ? `<span class="sp-upload-tag">Upload ${uploadNo(r.uploadGroup)}</span>` : ''}
             </td>
             <td class="sp-mgrs">${escapeHtml(r.barcode) || '<span class="sp-empty-cell">no barcode</span>'}</td>
             <td>
@@ -4149,6 +4225,7 @@ function renderSpecimenTable() {
             <td>
                 <div class="row-actions">
                     <button class="row-btn" onclick="viewSpecimen('${r.id}')">View</button>
+                    ${r.serverId && REEXTRACT_FROM.includes(r.serverStatus) ? `<button class="row-btn" title="Run the AI extraction again on this photo" onclick="reextractLocal('${r.id}')">Re-extract</button>` : ''}
                     <button class="row-btn danger" onclick="removeSpecimen('${r.id}')">Remove</button>
                 </div>
             </td>
@@ -4386,7 +4463,8 @@ const QUEUE_FILTERS = [
     { key: 'failed',       label: 'Failed',       statuses: ['failed'] },
     { key: 'left_out',     label: 'Left out',     statuses: ['left_out'] }
 ];
-const LEAVE_OUT_FROM = ['processing', 'needs_review', 'processed', 'failed'];   // same moves the server allows
+const LEAVE_OUT_FROM = ['processing', 'needs_review', 'processed', 'failed'];
+const REEXTRACT_FROM = ['failed', 'needs_review', 'processed'];   // the moves to 'processing' the server allows   // same moves the server allows
 const LEAVE_OUT_REASONS = ['Label unreadable', 'Duplicate of another sheet', 'Not a herbarium specimen', 'Damaged or incomplete sheet'];
 const queueState = { filter: 'all', page: 1, q: '', mine: false, batch: null, seq: 0, counts: null, total: 0, items: [], loaded: false };
 
@@ -4474,7 +4552,16 @@ function cell(text, placeholder, cls) {
 function queueRow(sp) {
     const tr = h('tr');
     tr.dataset.id = sp.id;
-    tr.append(cell(sp.barcode, 'no barcode', 'sp-mgrs'));
+    const barcodeTd = cell(sp.barcode, 'no barcode', 'sp-mgrs');
+    const look = uploadLook(sp.upload_id);
+    if (look) {                                                   // same colour as in Processed specimens
+        tr.dataset.upload = look.n;
+        tr.style.setProperty('--grp-bg', look.bg); tr.style.setProperty('--grp-edge', look.edge);
+        tr.title = look.title;
+        const tag = h('div'); tag.append(h('span', 'sp-upload-tag', 'Upload ' + look.n));
+        barcodeTd.append(tag);
+    }
+    tr.append(barcodeTd);
 
     const species = h('td');
     if (sp.species) species.append(h('span', 'sp-species', sp.species));
@@ -4511,6 +4598,14 @@ function queueRow(sp) {
     details.type = 'button';
     details.addEventListener('click', () => openDetails(sp.id));
     actions.append(details);
+    if (REEXTRACT_FROM.includes(sp.status)) {
+        const rb = h('button', 'row-btn', 'Re-extract');
+        rb.type = 'button';
+        rb.title = 'Run the AI extraction again on this photo';
+        if (heldByOther(sp)) { rb.disabled = true; rb.title = `Being worked on by ${sp.claimed_by_name || 'someone else'}`; rb.style.opacity = '0.45'; }
+        rb.addEventListener('click', () => reextractSpecimen(sp));
+        actions.append(rb);
+    }
     if (LEAVE_OUT_FROM.includes(sp.status)) {
         const b = h('button', 'row-btn danger', 'Leave out');
         b.type = 'button';
@@ -5322,7 +5417,8 @@ function updateQueueIndicator() {
 async function enqueueFiles(fileList) {
     const files = Array.from(fileList);          // copy now: the input's list is cleared right after this call
     if (!files.length) return;
-    const uploadGroup = ++uploadSeq;             // everything added in this one drop / selection shares a colour in the table
+    const uploadGroup = newUploadId();           // everything added in this one drop / selection shares a colour in both tables
+    uploadNo(uploadGroup);
     showUploadNotice(`Checking ${files.length} photo${files.length === 1 ? '' : 's'} against the team database…`, 'info');
     try {
         const entries = [];
@@ -5360,7 +5456,7 @@ async function processQueue() {
 }
 
 function handleFile(item) {
-    if (!item.uploadGroup) item.uploadGroup = ++uploadSeq;      // photos queued some other way (e.g. processing again) get their own colour
+    if (!item.uploadGroup) item.uploadGroup = newUploadId();    // photos queued some other way (e.g. processing again) get their own colour
     currentUploadGroup = item.uploadGroup;
     return new Promise((resolve) => {
         const reader = new FileReader();

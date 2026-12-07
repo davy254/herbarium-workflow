@@ -1,4 +1,4 @@
-# Herbarium Specimen Digitizer
+# Herbarium MGRS Validator
 
 A team tool for digitizing herbarium specimen labels. A single-file browser front end (`index.html`) reads a photo of a specimen sheet, extracts the taxonomic and collection data, validates or derives its MGRS grid reference, geocodes localities that don't already have coordinates and assigns a unique barcode. A small Flask backend with a PostgreSQL database keeps every specimen, shared by the whole team behind a sign-in. Admins export processed specimens to BRAHMS as time-stamped workbooks and confirm the import.
 
@@ -20,6 +20,8 @@ Built for digitizing Kenyan herbarium collections (originally for DRSRS), but th
 - **Saved specimens (team queue)** — each processed specimen is saved to the database, so it survives a page reload and is visible to the team. Photos are never uploaded; they stay on the computer that processed them.
 - **Status workflow** — every specimen is `processing`, `needs_review`, `processed`, `exported`, `in_brahms`, `left_out` or `failed`. The queue has a tab and a live count for each, a search box, a "mine" filter, and shows 10 rows per page.
 - **Safe teamwork** — a specimen being worked on is claimed by one person for 30 minutes, and edits use version numbers, so two people cannot silently overwrite each other. Duplicate photos are detected by their hash.
+- **Re-extract** — if the AI could not read a label (or a person wants a fresh reading), the **Re-extract** button on a Processed specimens row or a Team queue row runs the extraction again for the same specimen, keeping its barcode and photo name. It is offered for failed, needs-review and processed specimens. The photo is used straight away if this browser still has it; otherwise you are asked to choose the photo file, and it is checked against the specimen first. Re-extracting replaces the earlier data, including manual corrections, so it asks to confirm unless the specimen failed.
+- **Same colour for photos added together** — photos added in one drop or file selection share a row colour and an "Upload N" tag, in both Processed specimens and the Team queue. The upload is saved with each specimen (`upload_id`), so the colours stay grouped after a reload. The numbers themselves are counted per page visit.
 - **Leave out** — a specimen that should not go to BRAHMS can be left out. A note is required, and it can be restored later. Every status change is kept in an audit trail.
 - **Export batches (admins only)** — "Export to BRAHMS" takes the processed specimens (all of them, or only the ones from the current page), marks them `exported` for the whole team in one step and builds the BRAHMS `.xlsx` workbook. Each export is kept as a batch, so its workbook can be downloaded again at any time.
 - **Confirm in BRAHMS (admins only)** — after the workbook is imported into BRAHMS, confirm the whole batch, or paste or load a list of barcodes, to move specimens to `in_brahms`. Exported and in-BRAHMS specimens are locked; only an admin can re-open them back to `processed`.
@@ -60,7 +62,7 @@ The browser never calls an LLM provider directly (that would expose an API key).
 | `auth.py`, `auth_routes.py` | Password hashing, JWT sign-in, `login_required` / `admin_required`, user management (`/api/admin/users`) |
 | `specimens_routes.py` | Saving, editing, claiming, status changes, the queue and its summary counts, audit trail |
 | `export_routes.py` | Export batches and BRAHMS import confirmation (admin only) |
-| `db.py`, `migrate.py`, `migrations/` | PostgreSQL connection pool and the schema |
+| `db.py`, `migrate.py`, `migrations/` (`001_init.sql`, `002_upload_id.sql`) | PostgreSQL connection pool and the schema |
 | `create_admin.py` | Creates the first admin (or resets an admin's password) |
 | `scripts/` | Smoke tests to run against a real server and database |
 
@@ -80,7 +82,7 @@ Setup:
 3. Install and prepare:
    ```bash
    pip install -r requirements.txt
-   python migrate.py          # creates or updates the tables
+   python migrate.py          # creates or updates the tables (run it again after every update that adds a file to migrations/)
    python create_admin.py     # first admin account
    python backend.py          # or deploy with gunicorn
    ```
