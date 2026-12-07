@@ -5,7 +5,7 @@ import os
 
 try:  # local development convenience: read .env if python-dotenv is installed
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(override=True)   
 except ImportError:
     pass
 
@@ -30,7 +30,7 @@ app.register_blueprint(specimens_bp)
 app.register_blueprint(exports_bp)
 
 # Secrets live in environment variables (Render dashboard / local .env), never in the repo.
-API_KEY = os.environ.get("MULE_API_KEY")
+API_KEY = os.environ.get("MULE_API_KEY")  
 API_URL = "https://api.mulerouter.ai/vendors/openai/v1/chat/completions"
 
 # Set REQUIRE_LOGIN_FOR_CHAT=false ONLY while the old front end (no login screen) is
@@ -106,4 +106,5 @@ def proxy_chat():
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     print(f"✅ Backend server running on port {port}")
+    print("MULE_API_KEY:", (API_KEY or "NOT SET")[:10] + "...")   
     app.run(host='0.0.0.0', port=port)
