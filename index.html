@@ -4100,7 +4100,8 @@ function renderSpecimenTable() {
     emptyEl.style.display = 'none';
     tableEl.style.display = 'table';
 
-    bodyEl.innerHTML = allSpecimens.map(r => {
+    // Newest first: the last specimen processed is the first row. (allSpecimens itself keeps processing order.)
+    bodyEl.innerHTML = [...allSpecimens].reverse().map(r => {
         // fieldNumber is normally already resolved at extraction time (see
         // normalizeExtracted's collector/field_number split). The fallback
         // split here only matters for specimens that predate that field
