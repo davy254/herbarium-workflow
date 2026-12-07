@@ -536,6 +536,57 @@
             .coords-row { grid-template-columns: 1fr; }
             table.specimen-table { font-size: 0.72rem; }
         }
+
+        /* ═════════ Responsive layout ═════════ */
+        img, video, canvas { max-width: 100%; }
+        #batchTableWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .batch-section div:has(> table.specimen-table) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+        @media (max-width: 1024px) {
+            .app-header { padding: 1.25rem 1.25rem; flex-wrap: wrap; gap: 0.5rem 1rem; }
+            .status-bar { padding: 0.625rem 1.25rem; flex-wrap: wrap; gap: 0.5rem 1rem; }
+            .panel-left, .panel-right, .batch-section { padding: 1.5rem 1.25rem; }
+            .app-header .subtitle { display: none; }
+        }
+        @media (max-width: 768px) {
+            .app-header { padding: 0.875rem 1rem; align-items: center; }
+            .app-header #userBar { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 0.5rem; }
+            .status-bar { padding: 0.5rem 1rem; gap: 0.5rem 0.75rem; }
+            .status-bar .status-label[style*="margin-left:auto"] { margin-left: 0; }
+            .btn-test { margin-left: 0; }
+            .main { min-height: 0; }
+            .panel-left, .panel-right, .batch-section { padding: 1rem; }
+            .panel-right { gap: 1rem; }
+            .empty-state { height: auto; padding: 1.5rem 0; }
+            .batch-header { align-items: flex-start; }
+            .batch-actions { flex-wrap: wrap; width: 100%; }
+            .batch-actions > * { flex: 1 1 auto; }
+            .row-actions { flex-wrap: wrap; }
+            table.specimen-table td:last-child { min-width: 150px; }
+            /* inputs at 16px stop iOS Safari from zooming the page when a field is tapped */
+            input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px; }
+            .field-row { grid-template-columns: 110px 1fr; }
+        }
+        @media (max-width: 700px) {
+            /* Processed specimens: keep photo, barcode, species, MGRS, collector, status, actions */
+            #specimenTable th:nth-child(5), #specimenTable td:nth-child(5),
+            #specimenTable th:nth-child(6), #specimenTable td:nth-child(6),
+            #specimenTable th:nth-child(7), #specimenTable td:nth-child(7),
+            #specimenTable th:nth-child(9), #specimenTable td:nth-child(9),
+            #specimenTable th:nth-child(10), #specimenTable td:nth-child(10),
+            /* Team queue: hide elevation and last change (both are in Details) */
+            #queueTable th:nth-child(5), #queueTable td:nth-child(5),
+            #queueTable th:nth-child(7), #queueTable td:nth-child(7) { display: none; }
+        }
+        @media (max-width: 480px) {
+            .field-row { grid-template-columns: 1fr; }
+            .field-key { border-right: none; border-bottom: 1px solid #dde3dd; padding: 0.4rem 0.75rem; }
+            .coord-card { padding: 0.75rem; }
+            .drop-zone { padding: 1.5rem 1rem; }
+        }
+        @media (pointer: coarse) {
+            .row-btn, .btn-outline, .btn-primary, .btn-test { min-height: 38px; }
+        }
     </style>
 </head>
 <body>
@@ -547,6 +598,7 @@
         <span class="text-[#e8ede8]"><span id="userName" class="font-medium"></span>
             <span id="userRole" class="ml-1 rounded bg-[#2a312a] px-1.5 py-0.5 font-mono text-[11px] text-[#9bb09b]"></span></span>
         <button id="btnUsers" type="button" class="hidden rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Team</button>
+        <button id="btnFolders" type="button" class="hidden rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Folders</button>
         <button id="btnChangePw" type="button" class="rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Password</button>
         <button id="btnSignOut" type="button" class="rounded border border-[#4a574a] px-2.5 py-1 text-xs text-[#e8ede8] hover:bg-[#2a312a]">Sign out</button>
     </div>
@@ -769,6 +821,7 @@
         <div class="panel-label" style="margin-bottom:0;">Processed specimens (<span id="specimenCount">0</span>)</div>
         <div class="batch-actions">
             <button class="btn-outline" id="clearAllBtn" title="Clears this table on this page only. The specimens stay in the team database.">Clear all</button>
+            <button class="btn-outline hidden" id="savePhotosBtn" title="Save the photos on this page into your photos folder">Save photos to folder</button>
             <button class="btn-outline" id="exportZipBtn">Download photos (ZIP)</button>
             <button class="btn-primary" id="exportXlsxBtn">Export to BRAHMS…</button>
         </div>
@@ -1105,6 +1158,7 @@ function onSignedIn() {
     hide($('authOverlay'));
     updateUserBar();
     if (typeof initQueue === 'function') initQueue();      // Step 7: load the team queue from the database
+    if (typeof startFolders === 'function') startFolders();   // Step 9: remember / ask for the photos and Excel folders
 }
 
 $('loginForm').addEventListener('submit', async e => {
@@ -1153,13 +1207,6 @@ function updateUserBar() {
     if (typeof renderBatches === 'function') renderBatches();
     show(bar);
 }
-$('btnSignOut').addEventListener('click', () => {
-    const n = (typeof allSpecimens !== 'undefined') ? allSpecimens.length : 0;
-    if (n > 0 && !confirm(`This page holds ${n} specimen(s) in its export batch table. They stay saved in the team database and in the team queue, but this table and the photos on this page are cleared, so download the workbook and photos first. Sign out anyway?`)) return;
-    clearSession();
-    location.reload();
-});
-
 // ── Modals ───────────────────────────────────────────────────────────────────
 function openModal(id) { show($(id)); }
 function closeModal(el) { hide(el); }
@@ -1345,6 +1392,53 @@ initAuth();
 
 <input type="file" id="reextractInput" accept="image/*" class="hidden" aria-hidden="true" tabindex="-1">
 
+<!-- Step 9: folders chosen after sign-in -->
+<div id="foldersModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <div class="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-2xl">
+        <h3 class="text-base font-medium text-[#1a1f1a]">Where should your files be saved?</h3>
+        <p class="text-sm text-[#6b7a6b]">Pick folders on this computer. Your browser shows only the folder's name, never its full path, and you may be asked to allow access again after a reload.</p>
+        <div class="space-y-2 rounded-md border border-[#e0e5e0] p-3">
+            <div class="text-sm font-medium text-[#1a1f1a]">Photos folder</div>
+            <div class="text-xs text-[#6b7a6b]">The specimen photos are saved here, named after their barcodes.</div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span id="fldPhotosName" class="min-w-0 break-words text-xs text-[#3a453a]"></span>
+                <button id="fldPhotosAllow" type="button" class="hidden rounded-md border border-[#3d9e5e] px-2 py-1 text-xs text-[#2a7d46] hover:bg-[#eaf5ec]">Allow access</button>
+                <button id="fldPhotosBtn" type="button" class="rounded-md border border-[#c5ccc5] px-2 py-1 text-xs hover:bg-[#f0f2f0]">Choose folder…</button>
+            </div>
+        </div>
+        <div id="fldExcelRow" class="hidden space-y-2 rounded-md border border-[#e0e5e0] p-3">
+            <div class="text-sm font-medium text-[#1a1f1a]">Excel folder <span class="text-xs font-normal text-[#6b7a6b]">(admins)</span></div>
+            <div class="text-xs text-[#6b7a6b]">The BRAHMS workbooks are saved here, with the date and time in their names.</div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span id="fldExcelName" class="min-w-0 break-words text-xs text-[#3a453a]"></span>
+                <button id="fldExcelAllow" type="button" class="hidden rounded-md border border-[#3d9e5e] px-2 py-1 text-xs text-[#2a7d46] hover:bg-[#eaf5ec]">Allow access</button>
+                <button id="fldExcelBtn" type="button" class="rounded-md border border-[#c5ccc5] px-2 py-1 text-xs hover:bg-[#f0f2f0]">Choose folder…</button>
+            </div>
+        </div>
+        <p id="foldersMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-close class="rounded-md border border-[#c5ccc5] px-3 py-1.5 text-sm text-[#3a453a] hover:bg-[#f0f2f0]">Not now</button>
+            <button id="fldDone" type="button" data-close class="rounded-md bg-[#1a1f1a] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#3a453a]">Done</button>
+        </div>
+    </div>
+</div>
+
+<!-- Step 9: save the photos before leaving -->
+<div id="leaveModal" class="fixed inset-0 z-[910] hidden items-center justify-center bg-black/50 p-4" data-modal>
+    <div class="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-2xl">
+        <h3 class="text-base font-medium text-[#1a1f1a]">Save your photos before you <span id="leaveKind">leave</span>?</h3>
+        <p class="text-sm text-[#3a453a]"><strong id="leaveCount"></strong> on this page <span id="leaveHave">have</span> not been saved to your computer. Photos exist only in this browser tab, so they will be lost. The specimen data stays in the team database.</p>
+        <p id="leaveMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
+        <div class="flex flex-col gap-2">
+            <button id="leaveSaveFolder" type="button" class="rounded-md bg-[#1a1f1a] px-4 py-2 text-sm font-medium text-white hover:bg-[#3a453a] disabled:cursor-not-allowed disabled:bg-[#c5ccc5]">Save to a folder</button>
+            <button id="leaveZip" type="button" class="rounded-md border border-[#c5ccc5] px-4 py-2 text-sm text-[#3a453a] hover:bg-[#f0f2f0] disabled:cursor-not-allowed disabled:opacity-50">Download as a ZIP</button>
+            <button id="leaveContinue" type="button" class="hidden rounded-md bg-[#2a7d46] px-4 py-2 text-sm font-medium text-white hover:bg-[#236b3b]">Continue</button>
+            <button id="leaveDiscard" type="button" class="rounded-md border border-[#e3b4ae] px-4 py-2 text-sm text-[#b23b2e] hover:bg-[#fdf0ee]">Leave without saving</button>
+            <button id="leaveStay" type="button" data-close class="rounded-md px-4 py-2 text-sm text-[#6b7a6b] hover:bg-[#f0f2f0]">Stay on this page</button>
+        </div>
+    </div>
+</div>
+
 <div id="exportModal" class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/50 p-4" data-modal>
     <form id="exportForm" class="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl" novalidate>
         <h3 class="text-base font-medium text-[#1a1f1a]">Export to BRAHMS</h3>
@@ -1368,7 +1462,7 @@ initAuth();
                 <button id="exportFolderPick" type="button" class="rounded-md border border-[#c5ccc5] px-2 py-1 text-xs hover:bg-[#f0f2f0]">Choose folder…</button>
             </div>
             <label id="exportPhotosRow" class="flex items-start gap-2 pl-6 text-xs"><input id="exportSavePhotos" type="checkbox" checked class="mt-0.5">
-                <span>Also save the photos of this batch that are on this computer, in a <code>photos</code> subfolder</span></label>
+                <span>Also save the photos of this batch that are on this computer (into your photos folder, or a <code>photos</code> subfolder)</span></label>
         </div>
         <p class="text-xs text-[#6b7a6b]">These specimens will be marked <strong>Exported</strong> and locked for everyone. Only an admin can re-open them. The workbook downloads now and can be downloaded again from the batch list.</p>
         <p id="exportModalMessage" role="alert" class="hidden rounded-md px-3 py-2 text-sm"></p>
@@ -1761,8 +1855,8 @@ setInterval(() => {                                      // quietly retry saves 
     }
 }, 60000);
 $('syncIndicator').addEventListener('click', retryUnsynced);
-window.addEventListener('beforeunload', e => {
-    if (typeof allSpecimens !== 'undefined' && allSpecimens.length > 0) { e.preventDefault(); e.returnValue = ''; }
+window.addEventListener('beforeunload', e => {          // the browser's own warning: only while photos are unsaved
+    if (typeof unsavedPhotos === 'function' && !allowUnload && unsavedPhotos().length > 0) { e.preventDefault(); e.returnValue = ''; }
 });
 </script>
 
@@ -4310,10 +4404,10 @@ function renderSpecimenTable() {
 // directly for that import.
 async function exportPhotosZip() {
     const toExport = exportableSpecimens();       // Step 7: left-out specimens are skipped
-    if (toExport.length === 0) return;
+    if (toExport.length === 0) return false;
     if (typeof JSZip === 'undefined') {
         alert('ZIP library failed to load (JSZip). Check your network connection and try again.');
-        return;
+        return false;
     }
 
     const btn = document.getElementById('exportZipBtn');
@@ -4354,10 +4448,13 @@ async function exportPhotosZip() {
         a.download = `herbarium_specimen_photos_${stamp(new Date())}.zip`;
         a.click();
         progressDone('Photo ZIP ready');
+        toExport.forEach(r => { r.photoSaved = true; });        // downloaded: the "save your photos" reminder is satisfied
+        return true;
     } catch (e) {
         progressFail();
         console.error('Photo ZIP export failed:', e);
         alert('Could not build the photo ZIP: ' + e.message);
+        return false;
     } finally {
         btn.disabled = false;
         btn.textContent = originalLabel;
@@ -5105,9 +5202,11 @@ async function savePhotosToFolder(dir, specimens, onProgress) {
     const local = new Map(allSpecimens.filter(r => r.serverId && r.thumb).map(r => [r.serverId, r]));
     const have = specimens.filter(s => local.has(s.id));
     if (!have.length) return 0;
-    const photos = await dir.getDirectoryHandle('photos', { create: true });
+    const chosen = typeof usablePhotoFolder === 'function' ? await usablePhotoFolder() : null;     // the person's photos folder, else a 'photos' subfolder
+    const photos = chosen || await dir.getDirectoryHandle('photos', { create: true });
     for (let i = 0; i < have.length; i++) {
         await writeFileToFolder(photos, have[i].image_filename, dataUrlToBlob(local.get(have[i].id).thumb));
+        local.get(have[i].id).photoSaved = true;
         if (onProgress) onProgress(i + 1, have.length);
     }
     return have.length;
@@ -5160,7 +5259,7 @@ $('exportForm').addEventListener('submit', async e => {
             if (dir) {
                 let photoText = '';
                 if ($('exportSavePhotos').checked) {
-                    try { const k = await savePhotosToFolder(dir, res.specimens, (i, n) => progressSet(0.65 + 0.35 * i / n, `Saving photos… ${i} of ${n}`)); photoText = k ? ` ${plural(k, 'photo was', 'photos were')} saved in its "photos" subfolder.` : ' None of the photos are on this computer, so no photos were saved.'; }
+                    try { const k = await savePhotosToFolder(dir, res.specimens, (i, n) => progressSet(0.65 + 0.35 * i / n, `Saving photos… ${i} of ${n}`)); photoText = k ? ` ${plural(k, 'photo was', 'photos were')} saved in ${folderState.photos ? `your photos folder "${folderState.photos.name}"` : 'its "photos" subfolder'}.` : ' None of the photos are on this computer, so no photos were saved.'; }
                     catch (err) { photoText = ` The photos could not be saved (${err.message}); use "Photos (ZIP)" on the batch below.`; }
                 }
                 progressDone('Export complete');
@@ -5570,6 +5669,181 @@ document.getElementById('testBtn').addEventListener('click', async () => {
         label.innerText = msg;
     }
 });
+</script>
+<script>
+// ═══════════════ Step 9: folders chosen after sign-in, and "save your photos" before leaving ═══════════════
+// Browsers never reveal a folder's full path, so people pick a folder and the page shows its name.
+// The photos live only in this browser tab (they are never uploaded), so before a reload or a sign-out the
+// person is offered to save them to their folder or to download a ZIP.
+const folderState = { photos: null, excel: null };         // FileSystemDirectoryHandle, or null
+const folderStore = {                                       // remembers each user's folders in this browser (IndexedDB)
+    open() { return new Promise((res, rej) => { const q = indexedDB.open('herbarium-folders', 1); q.onupgradeneeded = () => q.result.createObjectStore('handles'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+    async get(key) {
+        try { const db = await this.open(); return await new Promise((res, rej) => { const r = db.transaction('handles').objectStore('handles').get(key); r.onsuccess = () => res(r.result || null); r.onerror = () => rej(r.error); }); }
+        catch (e) { return null; }
+    },
+    async put(key, val) {
+        try { const db = await this.open(); await new Promise((res, rej) => { const t = db.transaction('handles', 'readwrite'); t.objectStore('handles').put(val, key); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+        catch (e) { /* private window or storage blocked: the folder is simply not remembered */ }
+    }
+};
+const folderKey = kind => `${authSession && authSession.user ? authSession.user.id : 'anon'}:${kind}`;
+let allowUnload = false;                                    // true while the page is being left on purpose
+
+async function folderPermission(handle, ask) {             // 'granted', 'prompt', 'denied' or 'none'
+    if (!handle) return 'none';
+    try {
+        const o = { mode: 'readwrite' };
+        let p = handle.queryPermission ? await handle.queryPermission(o) : 'granted';
+        if (p !== 'granted' && ask && handle.requestPermission) p = await handle.requestPermission(o);
+        return p;
+    } catch (e) { return 'denied'; }
+}
+async function usablePhotoFolder() { return (await folderPermission(folderState.photos, true)) === 'granted' ? folderState.photos : null; }
+
+async function setFolder(kind, dir) {
+    folderState[kind] = dir;
+    if (kind === 'excel') exportFolder = dir;               // the export dialog uses this one
+    await folderStore.put(folderKey(kind), dir);
+}
+async function chooseFolder(kind) {                         // must run from a click; null when the picker is closed
+    try {
+        const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: kind === 'photos' ? 'herbarium-photos' : 'herbarium-excel' });
+        await setFolder(kind, dir);
+        return dir;
+    } catch (err) {
+        if (err && err.name === 'AbortError') return null;
+        throw err;
+    }
+}
+async function loadSavedFolders() {
+    folderState.photos = await folderStore.get(folderKey('photos'));
+    folderState.excel = authSession.user.role === 'admin' ? await folderStore.get(folderKey('excel')) : null;
+    if (folderState.excel) exportFolder = folderState.excel;
+}
+async function renderFolderRows() {
+    const admin = authSession && authSession.user.role === 'admin';
+    $('fldExcelRow').classList.toggle('hidden', !admin);
+    for (const [kind, id] of [['photos', 'Photos'], ['excel', 'Excel']]) {
+        if (kind === 'excel' && !admin) continue;
+        const handle = folderState[kind], perm = await folderPermission(handle, false);
+        $(`fld${id}Name`).textContent = !handle ? 'No folder chosen yet'
+            : perm === 'granted' ? `Folder: ${handle.name}` : `Folder: ${handle.name} (click Allow access to use it again)`;
+        $(`fld${id}Allow`).classList.toggle('hidden', !handle || perm === 'granted');
+        $(`fld${id}Btn`).textContent = handle ? 'Change folder…' : 'Choose folder…';
+    }
+}
+async function openFoldersDialog() {
+    if (!canPickFolder || !authSession) return;
+    setMessage($('foldersMessage'), '');
+    await renderFolderRows();
+    show($('foldersModal'));
+}
+for (const [kind, id] of [['photos', 'Photos'], ['excel', 'Excel']]) {
+    $(`fld${id}Btn`).addEventListener('click', async () => {
+        try { await chooseFolder(kind); } catch (err) { setMessage($('foldersMessage'), 'Could not open the folder picker: ' + err.message, 'error'); }
+        renderFolderRows();
+    });
+    $(`fld${id}Allow`).addEventListener('click', async () => {
+        const p = await folderPermission(folderState[kind], true);
+        if (p !== 'granted') setMessage($('foldersMessage'), 'Access was not allowed. Choose the folder again.', 'error');
+        renderFolderRows();
+    });
+}
+$('btnFolders').addEventListener('click', openFoldersDialog);
+$('btnFolders').classList.toggle('hidden', !canPickFolder);
+$('savePhotosBtn').classList.toggle('hidden', !canPickFolder);
+
+// Called by onSignedIn: remember the person's folders and ask for the ones that are missing.
+async function startFolders() {
+    if (!canPickFolder) return;
+    await loadSavedFolders();
+    const admin = authSession.user.role === 'admin';
+    const photosOk = (await folderPermission(folderState.photos, false)) === 'granted';
+    const excelOk = !admin || (await folderPermission(folderState.excel, false)) === 'granted';
+    if (!photosOk || !excelOk) openFoldersDialog();
+}
+
+// ── Saving the photos that are held in this page ──
+function unsavedPhotos() { return allSpecimens.filter(r => r.thumb && !r.photoSaved && r.serverStatus !== 'left_out'); }
+// Writes the unsaved photos into the photos folder (asking for the folder if needed). Returns how many were saved, or -1 if no folder was chosen.
+async function saveUnsavedPhotos() {
+    const list = unsavedPhotos();
+    if (!list.length) return 0;
+    let dir = await usablePhotoFolder();
+    if (!dir) dir = await chooseFolder('photos');
+    if (!dir) return -1;
+    progressStart('Saving photos…');
+    try {
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            const name = await uniqueFileName(dir, r.imageFilename || `specimen_${r.id}.${extensionFromDataUrl(r.thumb)}`);
+            await writeFileToFolder(dir, name, dataUrlToBlob(r.thumb));
+            r.photoSaved = true;
+            progressSet((i + 1) / list.length, `Saving photos… ${i + 1} of ${list.length}`);
+        }
+    } catch (err) { progressFail(); throw err; }
+    progressDone('Photos saved');
+    return list.length;
+}
+$('savePhotosBtn').addEventListener('click', async () => {
+    const n = unsavedPhotos().length;
+    if (!n) { showUploadNotice('All the photos on this page are already saved.', 'info'); return; }
+    try {
+        const k = await saveUnsavedPhotos();
+        if (k > 0) showUploadNotice(`Saved ${plural(k, 'photo', 'photos')} in the folder "${folderState.photos.name}".`, 'info');
+    } catch (err) { showUploadNotice('Could not save the photos: ' + err.message, 'error'); }
+});
+
+// ── Leaving: sign-out and reload ask first when photos are unsaved ──
+let pendingLeave = null;
+function leaveMessage(text, kind) { setMessage($('leaveMessage'), text, kind); }
+function guardLeave(kind, proceed) {
+    const list = unsavedPhotos();
+    if (!list.length) { proceed(); return; }
+    pendingLeave = { kind, proceed };
+    $('leaveKind').textContent = kind === 'reload' ? 'reload' : 'sign out';
+    $('leaveCount').textContent = plural(list.length, 'photo', 'photos');
+    $('leaveHave').textContent = list.length === 1 ? 'has' : 'have';
+    $('leaveContinue').textContent = kind === 'reload' ? 'Reload now' : 'Sign out now';
+    hide($('leaveContinue')); show($('leaveSaveFolder')); show($('leaveZip')); show($('leaveDiscard'));
+    $('leaveSaveFolder').textContent = !canPickFolder ? '' : folderState.photos ? `Save to the folder "${folderState.photos.name}"` : 'Choose a folder and save';
+    $('leaveSaveFolder').classList.toggle('hidden', !canPickFolder);
+    leaveMessage('');
+    show($('leaveModal'));
+}
+function leaveSaved(text) {                                  // photos are safe: only "Continue" (and Stay) remain
+    leaveMessage(text, 'ok');
+    hide($('leaveSaveFolder')); hide($('leaveZip')); hide($('leaveDiscard'));
+    show($('leaveContinue'));
+}
+$('leaveSaveFolder').addEventListener('click', async () => {
+    const btn = $('leaveSaveFolder'); btn.disabled = true;
+    try {
+        const k = await saveUnsavedPhotos();
+        if (k >= 0) leaveSaved(`Saved ${plural(k, 'photo', 'photos')} in the folder "${folderState.photos.name}".`);
+        else leaveMessage('No folder was chosen. Choose a folder, download a ZIP, or leave without saving.', 'error');
+    } catch (err) { leaveMessage('Could not save the photos: ' + err.message, 'error'); }
+    btn.disabled = false;
+});
+$('leaveZip').addEventListener('click', async () => {
+    const btn = $('leaveZip'); btn.disabled = true;
+    const ok = await exportPhotosZip();
+    btn.disabled = false;
+    if (ok) leaveSaved('The ZIP was downloaded.');
+});
+$('leaveContinue').addEventListener('click', () => { hide($('leaveModal')); const p = pendingLeave; pendingLeave = null; if (p) p.proceed(); });
+$('leaveDiscard').addEventListener('click', () => { hide($('leaveModal')); const p = pendingLeave; pendingLeave = null; if (p) p.proceed(); });
+
+$('btnSignOut').addEventListener('click', () => guardLeave('sign out', () => { allowUnload = true; clearSession(); location.reload(); }), true);
+// A reload from the keyboard (F5, Ctrl+R, Cmd+R) is caught so the dialog above can open first.
+// The browser's own reload button cannot be intercepted: there the browser's standard "Leave site?" warning appears instead.
+document.addEventListener('keydown', e => {
+    const key = String(e.key).toLowerCase();
+    if (!(key === 'f5' || ((e.ctrlKey || e.metaKey) && key === 'r')) || !authSession || !unsavedPhotos().length) return;
+    e.preventDefault();
+    guardLeave('reload', () => { allowUnload = true; location.reload(); });
+}, true);
 </script>
 </body>
 </html>
