@@ -103,7 +103,7 @@ Because the backend is often on a free-tier host (e.g. Render's free plan), the 
 | Action | Member | Admin |
 |---|---|---|
 | Process and edit specimens, claim, Leave out and restore | Yes | Yes |
-| Delete a specimen (**Remove** button; also deletes its history) | Only ones they added, not while someone else is working on them | Any, except exported ones |
+| Delete a specimen (**Remove** button in Processed specimens and the Team queue; also deletes its history) | Only ones they added, not while someone else is working on them | Any, except exported ones |
 | See the team queue | Yes | Yes |
 | Re-open `exported` / `in_brahms` specimens | No | Yes |
 | Manage users | No | Yes |

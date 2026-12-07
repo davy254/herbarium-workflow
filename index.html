@@ -4021,24 +4021,19 @@ function wireSchemeOverrideButton() {
     if (btn) btn.onclick = applySchemeOverride;
 }
 
-async function removeSpecimen(id) {
-    const r = allSpecimens.find(s => s.id === id);
-    if (!r) return;
-    if (!r.serverId) {                                      // never saved to the database: just drop the row
-        allSpecimens = allSpecimens.filter(s => s.id !== id);
-        renderSpecimenTable(); updateSyncIndicator();
-        return;
-    }
-    if (['exported', 'in_brahms'].includes(r.serverStatus)) {
+// Delete a specimen (and its history) from the team database. Returns true once it is gone.
+// Shared by the Remove button in Processed specimens and in the Team queue.
+async function deleteFromDatabase(serverId, barcode, status, beforeDelete) {
+    if (['exported', 'in_brahms'].includes(status)) {
         alert('This specimen has been exported to BRAHMS and cannot be deleted. An admin can re-open it first.');
-        return;
+        return false;
     }
-    if (!confirm(`Delete ${r.barcode || 'this specimen'} permanently?\n\nIt is removed from the team database together with its history, and disappears from the Team queue for everyone. ` +
-                 `The photo on your computer is not touched, and the photo can be processed again later.\n\nThis cannot be undone.`)) return;
-    try { await r._chain; } catch (e) { /* unsaved edits are about to be discarded anyway */ }
+    if (!confirm(`Delete ${barcode || 'this specimen'} permanently?\n\nIt is removed from the team database together with its history, and disappears from the Team queue for everyone. ` +
+                 `The photo on your computer is not touched, and the photo can be processed again later.\n\nThis cannot be undone.`)) return false;
+    if (beforeDelete) await beforeDelete();
     try {
         try {
-            await api(`/api/specimens/${r.serverId}`, { method: 'DELETE' });
+            await api(`/api/specimens/${serverId}`, { method: 'DELETE' });
         } catch (err) {
             if (err.status !== 404) throw err;               // 404: already gone, so the page just catches up
         }
@@ -4047,13 +4042,36 @@ async function removeSpecimen(id) {
             : err.status === 409 ? (err.payload && err.payload.code === 'locked'
                 ? 'This specimen has been exported to BRAHMS and cannot be deleted.' : err.message)
             : 'Could not delete the specimen: ' + err.message);
-        return;
+        return false;
     }
-    allSpecimens = allSpecimens.filter(s => s.id !== id);
+    return true;
+}
+function afterSpecimenDeleted() {
     renderSpecimenTable();
     updateSyncIndicator();
     if (typeof refreshQueueSoon === 'function') refreshQueueSoon();      // the Team queue and its counts catch up
     if (typeof loadBatches === 'function') loadBatches();
+}
+async function removeSpecimen(id) {                         // Remove button in Processed specimens
+    const r = allSpecimens.find(s => s.id === id);
+    if (!r) return;
+    if (!r.serverId) {                                      // never saved to the database: just drop the row
+        allSpecimens = allSpecimens.filter(s => s.id !== id);
+        renderSpecimenTable(); updateSyncIndicator();
+        return;
+    }
+    const gone = await deleteFromDatabase(r.serverId, r.barcode, r.serverStatus,
+        async () => { try { await r._chain; } catch (e) { /* unsaved edits are about to be discarded anyway */ } });
+    if (!gone) return;
+    allSpecimens = allSpecimens.filter(s => s.id !== id);
+    afterSpecimenDeleted();
+}
+async function removeQueueSpecimen(sp) {                    // Remove button in the Team queue
+    const gone = await deleteFromDatabase(sp.id, sp.barcode, sp.status);
+    if (!gone) { if (typeof loadQueue === 'function') loadQueue(); return; }
+    allSpecimens = allSpecimens.filter(r => r.serverId !== sp.id);   // also from this page's table, if it is there
+    afterSpecimenDeleted();
+    if (typeof loadQueue === 'function') loadQueue();
 }
 
 function escapeHtml(s) {
@@ -4636,7 +4654,16 @@ function queueRow(sp) {
         if (heldByOther(sp)) { b.disabled = true; b.title = `Being worked on by ${sp.claimed_by_name || 'someone else'}`; b.style.opacity = '0.45'; }
         b.addEventListener('click', () => openLeaveOut({ id: sp.id, version: sp.version, label: leaveOutLabel(sp) }));
         actions.append(b);
-    } else if (['exported', 'in_brahms'].includes(sp.status) && authSession.user.role === 'admin') {
+    }
+    if (!['exported', 'in_brahms'].includes(sp.status) && (authSession.user.role === 'admin' || sp.created_by === authSession.user.id)) {
+        const rm = h('button', 'row-btn danger', 'Remove');
+        rm.type = 'button';
+        rm.title = 'Delete this specimen and its history from the team database';
+        if (heldByOther(sp)) { rm.disabled = true; rm.title = `Being worked on by ${sp.claimed_by_name || 'someone else'}`; rm.style.opacity = '0.45'; }
+        rm.addEventListener('click', () => removeQueueSpecimen(sp));
+        actions.append(rm);
+    }
+    if (['exported', 'in_brahms'].includes(sp.status) && authSession.user.role === 'admin') {
         const b = h('button', 'row-btn', 'Re-open');
         b.type = 'button';
         b.title = 'Admin: move it back to "Processed" so it can be edited and exported again';
